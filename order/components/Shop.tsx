@@ -12,8 +12,20 @@ import InfoView from "./shop/InfoView";
 import MenuHome from "./shop/MenuHome";
 import OrdersView from "./shop/OrdersView";
 
-type View = "home" | "menu" | "groceries" | "specials" | "cart" | "checkout" | "orders" | "info";
-const HASH_VIEWS: View[] = ["menu", "groceries", "specials", "cart", "checkout", "orders", "info"];
+export type View = "home" | "menu" | "groceries" | "specials" | "cart" | "checkout" | "orders" | "info";
+// Every screen has its own shareable path (app/<path>/page.tsx); a category
+// within a section is the #anchor, e.g. /groceries/#fresh-fish.
+export const VIEW_PATH: Record<View, string> = {
+  home: "/",
+  specials: "/specials/",
+  menu: "/menu/",
+  groceries: "/groceries/",
+  cart: "/cart/",
+  checkout: "/checkout/",
+  orders: "/orders/",
+  info: "/info/",
+};
+const VIEWS = Object.keys(VIEW_PATH) as View[];
 const SECTION_VIEW: Record<Section, View> = { menu: "menu", grocery: "groceries", specials: "specials" };
 const VIEW_SECTION: Partial<Record<View, Section>> = { menu: "menu", groceries: "grocery", specials: "specials" };
 
@@ -38,10 +50,18 @@ function writeJson(store: Storage | undefined, key: string, value: unknown) {
   }
 }
 
-const viewFromHash = (): View => {
-  const h = window.location.hash.slice(1) as View;
-  return HASH_VIEWS.includes(h) ? h : "home";
+const viewFromPath = (): View => {
+  const seg = window.location.pathname.replace(/^\/+|\/+$/g, "") as View;
+  return VIEWS.includes(seg) && seg !== "home" ? seg : "home";
 };
+
+/** Links shared before paths existed ("/#specials") move to the path. */
+function upgradeOldLink() {
+  const h = window.location.hash.slice(1) as View;
+  if (window.location.pathname === "/" && VIEWS.includes(h) && h !== "home") {
+    window.history.replaceState(null, "", VIEW_PATH[h]);
+  }
+}
 
 export default function Shop() {
   const [menu, setMenu] = useState<MenuData | null>(null);
@@ -60,7 +80,8 @@ export default function Shop() {
   // Restore session state after mount (static export: no window during prerender).
   useEffect(() => {
     const t = setTimeout(() => {
-      setViewState(viewFromHash());
+      upgradeOldLink();
+      setViewState(viewFromPath());
       const saved = readJson<Record<string, number>>(window.localStorage, CART_KEY);
       if (saved) setCart(saved);
       setHasOrders(readRecentOrders().length > 0);
@@ -79,7 +100,7 @@ export default function Shop() {
         setLocationState({ fulfilment: "pickup", zoneId: "" });
       }
     });
-    const onPop = () => setViewState(viewFromHash());
+    const onPop = () => setViewState(viewFromPath());
     window.addEventListener("popstate", onPop);
     return () => {
       clearTimeout(t);
@@ -89,7 +110,7 @@ export default function Shop() {
 
   // Each screen gets a history entry so the phone's back button works.
   const go = useCallback((next: View) => {
-    window.history.pushState(null, "", next === "home" ? "#" : `#${next}`);
+    window.history.pushState(null, "", VIEW_PATH[next]);
     setViewState(next);
     window.scrollTo({ top: 0 });
   }, []);

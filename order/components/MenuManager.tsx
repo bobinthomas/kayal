@@ -4,11 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import PhotoPicker from "@/components/PhotoPicker";
 import {
   categoryAction,
+  categorySlug,
   fetchAdminMenu,
   importGroceries,
   menuAction,
   money,
   SECTION_LABEL,
+  SECTION_PATH,
   type AdminCategory,
   type AdminMenuItem,
   type ImportSummary,
@@ -84,6 +86,11 @@ export default function MenuManager() {
           </button>
         ))}
       </div>
+
+      <p className="flex flex-wrap items-center gap-2 text-ink/60">
+        Customers&apos; link to {SECTION_LABEL[section]}:
+        <CopyLink section={section} label="Copy section link" />
+      </p>
 
       {msg && <p className="font-medium text-chilli">{msg}</p>}
 
@@ -235,9 +242,12 @@ function Categories({
                 <span className="ml-2 text-ink/50">{items.filter((i) => i.category_id === c.id && i.listed).length} shown</span>
                 {c.blurb && <span className="block truncate text-ink/60">{c.blurb}</span>}
               </span>
-              <button className="rounded-full border px-3 py-1" onClick={() => setEditing(c.id)}>
-                Edit
-              </button>
+              <span className="flex shrink-0 gap-2">
+                <CopyLink section={section} categoryName={c.name} />
+                <button className="rounded-full border px-3 py-1" onClick={() => setEditing(c.id)}>
+                  Edit
+                </button>
+              </span>
             </li>
           ),
         )}
@@ -669,5 +679,29 @@ function GrocerySpreadsheet({
         </div>
       )}
     </section>
+  );
+}
+
+/** Copies a storefront link (section, or a category's #anchor) for sharing in messages. */
+function CopyLink({ section, categoryName, label = "Copy link" }: { section: Section; categoryName?: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  const url = () => `${window.location.origin}${SECTION_PATH[section]}${categoryName ? `#${categorySlug(categoryName)}` : ""}`;
+  return (
+    <button
+      type="button"
+      className="rounded-full border px-3 py-1"
+      title="Link to share in messages"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(url());
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        } catch {
+          window.prompt("Copy this link:", url());
+        }
+      }}
+    >
+      {copied ? "Copied ✓" : label}
+    </button>
   );
 }

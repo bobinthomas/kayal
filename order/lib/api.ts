@@ -5,6 +5,17 @@ export type Section = "menu" | "grocery" | "specials";
 export const SECTION_LABEL: Record<Section, string> = { menu: "Restaurant menu", grocery: "Groceries", specials: "Weekend specials" };
 
 export type Category = { id: string; name: string; blurb: string | null; section: Section };
+
+/** Storefront path per section (see VIEW_PATH in components/Shop.tsx). */
+export const SECTION_PATH: Record<Section, string> = { specials: "/specials/", menu: "/menu/", grocery: "/groceries/" };
+
+/** A category's #anchor in shared links: "Fresh Fish & Seafood" -> "fresh-fish-seafood". */
+export const categorySlug = (name: string) =>
+  name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
 export type MenuItem = {
   id: string;
   category_id: string;

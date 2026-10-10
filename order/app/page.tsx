@@ -1,9 +1,4 @@
-import Shop from "@/components/Shop";
+import StorePage, { pageMetadata } from "@/components/StorePage";
 
-export default function Page() {
-  return (
-    <div className="font-jakarta">
-      <Shop />
-    </div>
-  );
-}
+export const metadata = pageMetadata("home");
+export default StorePage;

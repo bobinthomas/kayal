@@ -7,6 +7,8 @@ const sans = Poppins({ subsets: ["latin"], weight: ["400", "500", "600", "700"],
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-plus-jakarta", display: "swap" });
 
 export const metadata: Metadata = {
+  // Share images and links resolve against the live domain.
+  metadataBase: new URL("https://order.kayal.com.au"),
   title: "Order online — Kayal Foods",
   description: "Order Kerala food from Kayal Foods for delivery or pickup.",
   robots: { index: false },

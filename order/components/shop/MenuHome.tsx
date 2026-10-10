@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { money, type MenuData, type MenuItem, type Section } from "@/lib/api";
+import { categorySlug, money, type MenuData, type MenuItem, type Section } from "@/lib/api";
 import type { Location } from "@/lib/totals";
 import {
   categoryIcon,
@@ -27,7 +27,7 @@ const FILTER_OPTIONS: { key: keyof Filters; label: string; tag: string }[] = [
 ];
 
 /** Jump targets for the chip row and the Menu Categories sheet. */
-type NavEntry = { id: string; name: string; short: string; blurb: string | null; count: number };
+type NavEntry = { id: string; slug: string; name: string; short: string; blurb: string | null; count: number };
 const SPECIALS_ID = "todays-specials";
 const sectionDomId = (id: string) => `sec-${id}`;
 const shortName = (name: string) => name.replace(/^Main Course\s*-?\s*/, "");
@@ -114,9 +114,16 @@ export default function MenuHome({
   const nav: NavEntry[] = useMemo(
     () => [
       ...(showSpecials
-        ? [{ id: SPECIALS_ID, name: "Today's Specials", short: "Today's Specials", blurb: "Picked by the kitchen today", count: specials.length }]
+        ? [{ id: SPECIALS_ID, slug: SPECIALS_ID, name: "Today's Specials", short: "Today's Specials", blurb: "Picked by the kitchen today", count: specials.length }]
         : []),
-      ...sections.map(({ category: c, items }) => ({ id: c.id, name: c.name, short: shortName(c.name), blurb: c.blurb, count: items.length })),
+      ...sections.map(({ category: c, items }) => ({
+        id: c.id,
+        slug: categorySlug(c.name),
+        name: c.name,
+        short: shortName(c.name),
+        blurb: c.blurb,
+        count: items.length,
+      })),
     ],
     [showSpecials, specials.length, sections],
   );
@@ -157,6 +164,9 @@ export default function MenuHome({
   const jumpTo = useCallback((id: string) => {
     setSheet(null);
     setActive(id);
+    // The address bar now points at this category, ready to copy and share.
+    const slug = nav.find((n) => n.id === id)?.slug;
+    if (slug) window.history.replaceState(window.history.state, "", `${window.location.pathname}#${slug}`);
     // Measure after an open sheet has closed: it hides the page scrollbar,
     // and the reflow when it returns would shift the target.
     requestAnimationFrame(() =>
@@ -170,7 +180,20 @@ export default function MenuHome({
         });
       }),
     );
-  }, []);
+  }, [nav]);
+
+  // Opened from a shared category link (/groceries/#fresh-fish): go there once.
+  const openedAnchor = useRef(false);
+  useEffect(() => {
+    if (openedAnchor.current || nav.length === 0) return;
+    const t = setTimeout(() => {
+      openedAnchor.current = true;
+      const hash = decodeURIComponent(window.location.hash.slice(1));
+      const target = hash && nav.find((n) => n.slug === hash || n.id === hash);
+      if (target) jumpTo(target.id);
+    }, 0);
+    return () => clearTimeout(t);
+  }, [nav, jumpTo]);
 
   const browseBottom = basketVisible
     ? "calc(155px + env(safe-area-inset-bottom))"
