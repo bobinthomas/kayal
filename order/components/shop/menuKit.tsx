@@ -61,6 +61,27 @@ const FALLBACK_ICON: IconSpec = { name: "cat-lunch", w: 16.667, h: 14.167 };
 export const SPECIALS_ICON = CATEGORY_ICON.specials;
 export const categoryIcon = (id: string) => CATEGORY_ICON[id] ?? FALLBACK_ICON;
 
+const DAY_NAMES: Record<string, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+
+/** "sat,sun" -> "Sat & Sun"; "fri,sat,sun" -> "Fri, Sat & Sun". */
+export function daysText(days: string | null): string {
+  const names = (days ?? "").split(",").filter(Boolean).map((d) => DAY_NAMES[d] ?? d);
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} & ${names.at(-1)}` : (names[0] ?? "");
+}
+
+/** "fri 18:00" -> "Order by Fri 6 pm" (Sydney time, as set in the dashboard). */
+export function cutoffText(cutoff: string | null): string {
+  const m = /^(\w{3}) (\d{2}):(\d{2})$/.exec(cutoff ?? "");
+  if (!m) return "";
+  const h = Number(m[2]);
+  const time = `${h % 12 || 12}${m[3] === "00" ? "" : `:${m[3]}`} ${h < 12 ? "am" : "pm"}`;
+  return `Order by ${DAY_NAMES[m[1]] ?? m[1]} ${time}`;
+}
+
+/** Specials facts shown on the item: days served, pickup only, order-by time. */
+export const specialFacts = (i: MenuItem) =>
+  [daysText(i.available_days), i.pickup_only ? "Pickup only" : "", cutoffText(i.cutoff)].filter(Boolean);
+
 /** Coloured dish label (dot + text), derived from the dish's admin tags. */
 export type Badge = { label: string; dot: string; text: string };
 export function dishBadge(item: MenuItem): Badge | null {

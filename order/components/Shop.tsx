@@ -1,23 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { fetchMenu, money, type MenuData } from "@/lib/api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fetchMenu, money, type MenuData, type Section } from "@/lib/api";
 import { orderHref, readRecentOrders, saveRecentOrder } from "@/lib/recentOrders";
 import { computeTotals, type Location } from "@/lib/totals";
 import BottomNav, { type Tab } from "./shop/BottomNav";
 import CartView from "./shop/CartView";
 import CheckoutView from "./shop/CheckoutView";
+import Home from "./shop/Home";
 import InfoView from "./shop/InfoView";
 import MenuHome from "./shop/MenuHome";
 import OrdersView from "./shop/OrdersView";
-import Splash from "./shop/Splash";
 
-type View = "splash" | "menu" | "cart" | "checkout" | "orders" | "info";
-const HASH_VIEWS: View[] = ["cart", "checkout", "orders", "info"];
+type View = "home" | "menu" | "groceries" | "specials" | "cart" | "checkout" | "orders" | "info";
+const HASH_VIEWS: View[] = ["menu", "groceries", "specials", "cart", "checkout", "orders", "info"];
+const SECTION_VIEW: Record<Section, View> = { menu: "menu", grocery: "groceries", specials: "specials" };
+const VIEW_SECTION: Partial<Record<View, Section>> = { menu: "menu", groceries: "grocery", specials: "specials" };
 
 const CART_KEY = "kayal-order-cart";
 const LOCATION_KEY = "kayal-order-location";
-const SPLASH_KEY = "kayal-order-splash-seen";
 
 // Storage can be unavailable (private mode, blocked site data) — never let
 // that break ordering.
@@ -39,7 +40,7 @@ function writeJson(store: Storage | undefined, key: string, value: unknown) {
 
 const viewFromHash = (): View => {
   const h = window.location.hash.slice(1) as View;
-  return HASH_VIEWS.includes(h) ? h : "menu";
+  return HASH_VIEWS.includes(h) ? h : "home";
 };
 
 export default function Shop() {
@@ -50,13 +51,16 @@ export default function Shop() {
   const [location, setLocationState] = useState<Location>({ fulfilment: "delivery", zoneId: "" });
   const [hasOrders, setHasOrders] = useState(false);
   const [focusSearch, setFocusSearch] = useState(0);
+  // The section the customer last browsed, for the basket's back button.
+  const lastSection = useRef<View>("home");
+  useEffect(() => {
+    if (view && VIEW_SECTION[view]) lastSection.current = view;
+  }, [view]);
 
   // Restore session state after mount (static export: no window during prerender).
   useEffect(() => {
     const t = setTimeout(() => {
-      const seen = readJson<boolean>(window.sessionStorage, SPLASH_KEY);
-      const preview = new URLSearchParams(window.location.search).has("welcome");
-      setViewState(seen && !preview ? viewFromHash() : "splash");
+      setViewState(viewFromHash());
       const saved = readJson<Record<string, number>>(window.localStorage, CART_KEY);
       if (saved) setCart(saved);
       setHasOrders(readRecentOrders().length > 0);
@@ -85,18 +89,10 @@ export default function Shop() {
 
   // Each screen gets a history entry so the phone's back button works.
   const go = useCallback((next: View) => {
-    if (next !== "splash") window.history.pushState(null, "", next === "menu" ? "#" : `#${next}`);
+    window.history.pushState(null, "", next === "home" ? "#" : `#${next}`);
     setViewState(next);
     window.scrollTo({ top: 0 });
   }, []);
-
-  const enter = useCallback(
-    (next: View) => {
-      writeJson(window.sessionStorage, SPLASH_KEY, true);
-      go(next);
-    },
-    [go],
-  );
 
   const setLocation = useCallback((l: Location) => {
     setLocationState(l);
@@ -121,11 +117,6 @@ export default function Shop() {
   );
   const count = lines.reduce((s, l) => s + l.qty, 0);
   const totals = menu ? computeTotals(menu, lines, location) : null;
-
-  // Wait for the menu so the welcome screen shows the admin's content, not a default.
-  if (view === "splash" && menu) {
-    return <Splash menu={menu} hasOrders={hasOrders} onStart={() => enter("menu")} onOrders={() => enter("orders")} />;
-  }
 
   if (loadError) {
     return (
@@ -153,7 +144,7 @@ export default function Shop() {
         totals={totals}
         location={location}
         change={change}
-        onBack={() => go("menu")}
+        onBack={() => go(lastSection.current)}
         onCheckout={() => go("checkout")}
       />
     );
@@ -177,6 +168,7 @@ export default function Shop() {
   }
 
   const tab: Tab = view === "orders" ? "orders" : view === "info" ? "info" : "menu";
+  const section = VIEW_SECTION[view];
   const hint = totals.freeUnlocked
     ? "Free delivery unlocked"
     : totals.toFree > 0
@@ -189,8 +181,11 @@ export default function Shop() {
         <OrdersView />
       ) : view === "info" ? (
         <InfoView menu={menu} />
-      ) : (
+      ) : section ? (
         <MenuHome
+          key={section}
+          section={section}
+          onSection={(s) => go(SECTION_VIEW[s])}
           menu={menu}
           cart={cart}
           change={change}
@@ -199,6 +194,8 @@ export default function Shop() {
           focusSearch={focusSearch}
           basketVisible={count > 0}
         />
+      ) : (
+        <Home menu={menu} hasOrders={hasOrders} onSection={(s) => go(SECTION_VIEW[s])} onOrders={() => go("orders")} />
       )}
       <BottomNav
         active={tab}
@@ -208,11 +205,12 @@ export default function Shop() {
         onCart={() => go("cart")}
         onTab={(t) => {
           if (t === "search") {
-            if (view !== "menu") go("menu");
+            // Explore searches the section you're in (the restaurant menu from elsewhere).
+            if (!section) go("menu");
             setFocusSearch((n) => n + 1);
             return;
           }
-          go(t);
+          go(t === "menu" ? "home" : t);
         }}
       />
     </>

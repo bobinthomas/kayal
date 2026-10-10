@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { bySection, money, type MenuData, type MenuItem } from "@/lib/api";
+import { money, type MenuData, type MenuItem, type Section } from "@/lib/api";
 import type { Location } from "@/lib/totals";
 import {
   categoryIcon,
@@ -13,6 +13,7 @@ import {
   Sheet,
   SPECIALS_ICON,
   specialBadge,
+  specialFacts,
   UiIcon,
 } from "./menuKit";
 import { categoryEmoji } from "./ui";
@@ -33,7 +34,12 @@ const shortName = (name: string) => name.replace(/^Main Course\s*-?\s*/, "");
 
 const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+const SECTION_TAB: Record<Section, string> = { specials: "Specials", menu: "Menu", grocery: "Groceries" };
+const SECTION_ORDER: Section[] = ["specials", "menu", "grocery"];
+
 export default function MenuHome({
+  section,
+  onSection,
   menu,
   cart,
   change,
@@ -42,6 +48,9 @@ export default function MenuHome({
   focusSearch,
   basketVisible,
 }: {
+  /** Which storefront section this screen shows. */
+  section: Section;
+  onSection: (s: Section) => void;
   menu: MenuData;
   cart: Record<string, number>;
   change: (id: string, delta: number) => void;
@@ -52,7 +61,6 @@ export default function MenuHome({
   /** The basket bar is showing, so the Browse Menu pill sits above it. */
   basketVisible: boolean;
 }) {
-  const [section, setSection] = useState<"foods" | "groceries">("foods");
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [sheet, setSheet] = useState<null | "categories" | "filters">(null);
@@ -65,8 +73,10 @@ export default function MenuHome({
     if (focusSearch) searchRef.current?.focus();
   }, [focusSearch]);
 
-  const grocery = section === "groceries";
-  const split = useMemo(() => bySection(menu.items, (i) => i), [menu.items]);
+  const grocery = section === "grocery";
+  const items = useMemo(() => menu.items.filter((i) => i.section === section), [menu.items, section]);
+  // Sections that have something on, for the header switcher.
+  const available = SECTION_ORDER.filter((s) => menu.items.some((i) => i.section === s));
   const filterCount = Object.values(filters).filter(Boolean).length;
 
   const matches = useCallback(
@@ -81,25 +91,26 @@ export default function MenuHome({
 
   const browsing = !query.trim() && filterCount === 0;
 
-  // Today's Specials: dishes the admin marked popular; until any are marked,
-  // fall back to dishes with photos.
+  // Today's Specials (restaurant menu only): dishes the admin marked popular;
+  // until any are marked, fall back to dishes with photos.
   const specials = useMemo(() => {
-    const marked = split.foods.filter((i) => i.tags.includes("popular"));
+    if (section !== "menu") return [];
+    const marked = items.filter((i) => i.tags.includes("popular"));
     if (marked.length > 0) return marked;
-    return split.foods.filter((i) => i.image_url).slice(0, 6);
-  }, [split.foods]);
+    return items.filter((i) => i.image_url).slice(0, 6);
+  }, [items, section]);
 
   const sections = useMemo(
     () =>
       menu.categories
-        .map((c) => ({ category: c, items: split.foods.filter((i) => i.category_id === c.id && matches(i)) }))
+        .filter((c) => c.section === section)
+        .map((c) => ({ category: c, items: items.filter((i) => i.category_id === c.id && matches(i)) }))
         .filter((s) => s.items.length > 0),
-    [menu.categories, split.foods, matches],
+    [menu.categories, section, items, matches],
   );
-  const groceries = useMemo(() => split.groceries.filter(matches), [split.groceries, matches]);
-  const shownCount = grocery ? groceries.length : sections.reduce((n, s) => n + s.items.length, 0);
+  const shownCount = sections.reduce((n, s) => n + s.items.length, 0);
 
-  const showSpecials = !grocery && browsing && specials.length > 0;
+  const showSpecials = browsing && specials.length > 0;
   const nav: NavEntry[] = useMemo(
     () => [
       ...(showSpecials
@@ -113,7 +124,7 @@ export default function MenuHome({
 
   // Scroll-spy: the active chip follows the section under the sticky chip row.
   useEffect(() => {
-    if (grocery || nav.length === 0) return;
+    if (nav.length === 0) return;
     let frame = 0;
     const onScroll = () => {
       cancelAnimationFrame(frame);
@@ -133,7 +144,7 @@ export default function MenuHome({
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", onScroll);
     };
-  }, [grocery, nav]);
+  }, [nav]);
 
   // Keep the active chip in view inside the horizontal row.
   useEffect(() => {
@@ -161,16 +172,11 @@ export default function MenuHome({
     );
   }, []);
 
-  const switchSection = (s: "foods" | "groceries") => {
-    setSection(s);
-    setFilters(NO_FILTERS);
-    setQuery("");
-  };
-
-  const sectionsTotal = sections.length + (showSpecials ? 1 : 0);
   const browseBottom = basketVisible
     ? "calc(155px + env(safe-area-inset-bottom))"
     : "calc(85px + env(safe-area-inset-bottom))";
+  const noun = grocery ? ["item", "items"] : section === "specials" ? ["special", "specials"] : ["dish", "dishes"];
+  const counted = `${shownCount} ${shownCount === 1 ? noun[0] : noun[1]}`;
 
   return (
     <main className="min-h-dvh overflow-x-clip bg-k-bg pb-48 text-k-ink">
@@ -180,17 +186,21 @@ export default function MenuHome({
           location={location}
           setLocation={setLocation}
           section={section}
-          setSection={switchSection}
+          available={available}
+          onSection={onSection}
           query={query}
           setQuery={setQuery}
           searchRef={searchRef}
-          dishCount={grocery ? split.groceries.length : split.foods.length}
+          searchPlaceholder={
+            grocery ? `Search ${items.length} grocery items...` : section === "specials" ? "Search specials..." : `Search ${items.length} Kerala dishes...`
+          }
+          showFilters={!grocery}
           filterCount={filterCount}
           onFilters={() => setSheet("filters")}
         />
 
         {/* Sticky single-row category navigation */}
-        {!grocery && nav.length > 0 && (
+        {nav.length > 0 && (
           <nav
             ref={navRef}
             aria-label="Menu sections"
@@ -219,49 +229,37 @@ export default function MenuHome({
           </nav>
         )}
 
-        {menu.items.length === 0 && (
-          <p className="mx-4 mt-10 rounded-xl bg-k-tint p-8 text-center text-k-text">Our menu is being updated — please check back soon.</p>
+        {browsing && items.length === 0 && (
+          <p className="mx-4 mt-10 rounded-xl bg-k-tint p-8 text-center text-k-text">Nothing here yet — please check back soon.</p>
         )}
 
-        {!browsing && (
-          <p className="px-4 pt-3 text-xs font-semibold tracking-[0.24px] text-k-text">
-            {shownCount} {grocery ? "item" : "dish"}
-            {shownCount === 1 ? "" : grocery ? "s" : "es"} found
-          </p>
-        )}
+        {!browsing && <p className="px-4 pt-3 text-xs font-semibold tracking-[0.24px] text-k-text">{counted} found</p>}
         {!browsing && shownCount === 0 && (
           <p className="mx-4 mt-3 rounded-xl bg-k-tint p-6 text-center text-k-text">Nothing matches — try another search or clear filters.</p>
         )}
 
-        {grocery ? (
+        {showSpecials && (
+          <SpecialsStrip items={specials} cart={cart} change={change} catName={(id) => shortName(menu.categories.find((c) => c.id === id)?.name ?? "")} />
+        )}
+        {sections.map(({ category, items }) => (
           <MenuSection
-            id="groceries"
-            title="Groceries"
-            blurb={null}
-            items={groceries}
+            key={category.id}
+            id={category.id}
+            title={category.name}
+            blurb={category.blurb}
+            items={items}
             cart={cart}
             change={change}
-            unit="Items"
+            grid={grocery}
+            unit={grocery ? "Items" : section === "specials" ? "Specials" : "Dishes"}
           />
-        ) : (
-          <>
-            {showSpecials && (
-              <SpecialsStrip items={specials} cart={cart} change={change} catName={(id) => shortName(menu.categories.find((c) => c.id === id)?.name ?? "")} />
-            )}
-            {sections.map(({ category, items }) => (
-              <MenuSection key={category.id} id={category.id} title={category.name} blurb={category.blurb} items={items} cart={cart} change={change} />
-            ))}
-          </>
-        )}
-        {grocery && browsing && groceries.length === 0 && (
-          <p className="mx-4 mt-3 rounded-xl bg-k-tint p-6 text-center text-k-text">No grocery items yet — check back soon.</p>
-        )}
+        ))}
 
         <EndOfMenu />
       </div>
 
       {/* Floating "Browse Menu" pill */}
-      {!grocery && sectionsTotal > 1 && (
+      {nav.length > 1 && (
         <div className="pointer-events-none fixed inset-x-0 z-30" style={{ bottom: browseBottom }}>
           <div className="mx-auto flex max-w-md justify-end px-4 md:max-w-lg">
             <button
@@ -270,23 +268,29 @@ export default function MenuHome({
               className="pointer-events-auto flex items-center gap-2 rounded-full border border-[rgba(176,241,199,0.2)] bg-k-deep px-[17px] py-[11px] drop-shadow-[0_8px_12px_rgba(15,81,50,0.4)] transition active:scale-95"
             >
               <UiIcon name="book" w={16.5} h={12} />
-              <span className="text-xs font-bold tracking-[0.24px] text-white">Browse Menu</span>
-              <span className="rounded-full bg-k-orange px-1.5 py-0.5 text-[10px] font-bold leading-[14px] tracking-[0.4px] text-white">{sectionsTotal}</span>
+              <span className="text-xs font-bold tracking-[0.24px] text-white">{grocery ? "Browse Aisles" : "Browse Menu"}</span>
+              <span className="rounded-full bg-k-orange px-1.5 py-0.5 text-[10px] font-bold leading-[14px] tracking-[0.4px] text-white">{nav.length}</span>
             </button>
           </div>
         </div>
       )}
 
-      <CategoriesSheet open={sheet === "categories"} onClose={() => setSheet(null)} nav={nav} current={current} onPick={jumpTo} dishTotal={shownCount} />
+      <CategoriesSheet
+        open={sheet === "categories"}
+        onClose={() => setSheet(null)}
+        title={grocery ? "Grocery Aisles" : "Menu Categories"}
+        nav={nav}
+        current={current}
+        onPick={jumpTo}
+        total={`${counted} total`}
+      />
 
       <FiltersSheet
         open={sheet === "filters"}
         onClose={() => setSheet(null)}
         filters={filters}
         setFilters={setFilters}
-        resultCount={(f) =>
-          split.foods.filter((i) => FILTER_OPTIONS.every((o) => !f[o.key] || i.tags.includes(o.tag))).length
-        }
+        resultCount={(f) => items.filter((i) => FILTER_OPTIONS.every((o) => !f[o.key] || i.tags.includes(o.tag))).length}
       />
     </main>
   );
@@ -297,23 +301,28 @@ function Header({
   location,
   setLocation,
   section,
-  setSection,
+  available,
+  onSection,
   query,
   setQuery,
   searchRef,
-  dishCount,
+  searchPlaceholder,
+  showFilters,
   filterCount,
   onFilters,
 }: {
   menu: MenuData;
   location: Location;
   setLocation: (l: Location) => void;
-  section: "foods" | "groceries";
-  setSection: (s: "foods" | "groceries") => void;
+  section: Section;
+  /** Sections with something on them, in switcher order. */
+  available: Section[];
+  onSection: (s: Section) => void;
   query: string;
   setQuery: (q: string) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
-  dishCount: number;
+  searchPlaceholder: string;
+  showFilters: boolean;
   filterCount: number;
   onFilters: () => void;
 }) {
@@ -371,23 +380,25 @@ function Header({
         )}
       </div>
 
-      {/* Foods | Groceries */}
-      <div className="grid grid-cols-2 rounded-full bg-k-tint p-0.5" role="tablist" aria-label="Menu section">
-        {(["foods", "groceries"] as const).map((s) => (
-          <button
-            key={s}
-            type="button"
-            role="tab"
-            aria-selected={section === s}
-            onClick={() => setSection(s)}
-            className={`h-8 rounded-full text-xs font-semibold tracking-[0.24px] transition ${
-              section === s ? "bg-k-green text-white" : "text-k-text"
-            }`}
-          >
-            {s === "foods" ? "Foods" : "Groceries"}
-          </button>
-        ))}
-      </div>
+      {/* Specials | Menu | Groceries */}
+      {available.length > 1 && (
+        <div className="flex rounded-full bg-k-tint p-0.5" role="tablist" aria-label="Section">
+          {available.map((s) => (
+            <button
+              key={s}
+              type="button"
+              role="tab"
+              aria-selected={section === s}
+              onClick={() => section !== s && onSection(s)}
+              className={`h-8 flex-1 rounded-full text-xs font-semibold tracking-[0.24px] transition ${
+                section === s ? "bg-k-green text-white" : "text-k-text"
+              }`}
+            >
+              {SECTION_TAB[s]}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Search + single filter trigger */}
       <div className="flex items-center gap-2">
@@ -398,12 +409,12 @@ function Header({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={section === "groceries" ? `Search ${dishCount} grocery items...` : `Search ${dishCount} Kerala dishes...`}
+            placeholder={searchPlaceholder}
             aria-label="Search the menu"
             className="h-full w-full rounded-full bg-transparent pl-10 pr-4 text-[13px] text-k-ink placeholder:text-k-text/70 focus:outline-none"
           />
         </label>
-        {section === "foods" && (
+        {showFilters && (
           <button
             type="button"
             onClick={onFilters}
@@ -518,6 +529,7 @@ function MenuSection({
   cart,
   change,
   unit = "Dishes",
+  grid = false,
 }: {
   id: string;
   title: string;
@@ -526,6 +538,8 @@ function MenuSection({
   cart: Record<string, number>;
   change: (id: string, delta: number) => void;
   unit?: string;
+  /** Two-per-row product cards (groceries) instead of dish rows. */
+  grid?: boolean;
 }) {
   return (
     <section id={sectionDomId(id)} className="flex flex-col gap-2 px-4 pt-4" aria-label={title}>
@@ -538,11 +552,19 @@ function MenuSection({
           {items.length} {items.length === 1 ? unit.replace(/e?s$/, "") : unit}
         </span>
       </div>
-      <ul className="grid gap-2 md:grid-cols-2">
-        {items.map((i) => (
-          <DishRow key={i.id} item={i} qty={cart[i.id] ?? 0} change={change} />
-        ))}
-      </ul>
+      {grid ? (
+        <ul className="grid grid-cols-2 gap-2 md:grid-cols-4">
+          {items.map((i) => (
+            <GroceryCard key={i.id} item={i} qty={cart[i.id] ?? 0} change={change} />
+          ))}
+        </ul>
+      ) : (
+        <ul className="grid gap-2 md:grid-cols-2">
+          {items.map((i) => (
+            <DishRow key={i.id} item={i} qty={cart[i.id] ?? 0} change={change} />
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -560,6 +582,15 @@ function DishRow({ item, qty, change }: { item: MenuItem; qty: number; change: (
         )}
         <h3 className="line-clamp-2 text-base font-semibold leading-6 tracking-[-0.16px] text-k-ink">{item.name}</h3>
         {item.description && <p className="line-clamp-2 pt-0.5 text-[13px] leading-[18px] text-k-text">{item.description}</p>}
+        {item.section === "specials" && specialFacts(item).length > 0 && (
+          <p className="flex flex-wrap gap-1 pt-1.5">
+            {specialFacts(item).map((f) => (
+              <span key={f} className="rounded-full bg-k-peach/60 px-2 py-0.5 text-[10px] font-semibold leading-[14px] tracking-[0.4px] text-k-peach-ink">
+                {f}
+              </span>
+            ))}
+          </p>
+        )}
         <p className="pt-2 text-base font-bold leading-6 tracking-[-0.16px] text-k-ink">{money(item.price_cents)}</p>
       </div>
       <div className="relative size-24 shrink-0">
@@ -605,6 +636,32 @@ function EndOfMenu() {
   );
 }
 
+/** Grocery product card: square photo, name, pack size, price (approx. when weighed). */
+function GroceryCard({ item, qty, change }: { item: MenuItem; qty: number; change: (id: string, delta: number) => void }) {
+  return (
+    <li className="flex min-w-0 flex-col rounded-xl border border-k-outline/20 bg-white p-2">
+      <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-k-tint">
+        {item.image_url ? (
+          <Image src={item.image_url} alt={item.name} fill sizes="(min-width: 768px) 25vw, 50vw" className="object-cover" />
+        ) : (
+          <span aria-hidden="true" className="grid size-full place-items-center text-4xl">
+            {categoryEmoji(item.category_id)}
+          </span>
+        )}
+        <div className="absolute bottom-1.5 right-1.5">
+          <QtyPill qty={qty} label={item.name} onDec={() => change(item.id, -1)} onInc={() => change(item.id, 1)} />
+        </div>
+      </div>
+      <h3 className="mt-2 line-clamp-2 px-0.5 text-sm font-semibold leading-5 text-k-ink">{item.name}</h3>
+      {item.unit && <p className="px-0.5 text-xs text-k-text">{item.unit}</p>}
+      <p className="mt-auto flex items-baseline gap-1.5 px-0.5 pt-1.5">
+        <span className="text-[15px] font-bold tracking-[-0.16px] text-k-ink">{money(item.price_cents)}</span>
+        {item.weight_adjusted && <span className="text-[10px] font-semibold uppercase tracking-[0.4px] text-k-amber">approx.</span>}
+      </p>
+    </li>
+  );
+}
+
 function SheetHeader({ icon, title, subtitle, onClose }: { icon: React.ReactNode; title: string; subtitle: string; onClose: () => void }) {
   return (
     <div className="flex items-center justify-between border-b border-k-outline/15 bg-[rgba(241,243,255,0.6)] px-4 pb-[13px] pt-3">
@@ -625,26 +682,29 @@ function SheetHeader({ icon, title, subtitle, onClose }: { icon: React.ReactNode
 function CategoriesSheet({
   open,
   onClose,
+  title,
   nav,
   current,
   onPick,
-  dishTotal,
+  total,
 }: {
   open: boolean;
   onClose: () => void;
+  title: string;
   nav: NavEntry[];
   current: string;
   onPick: (id: string) => void;
-  dishTotal: number;
+  /** e.g. "115 dishes total". */
+  total: string;
 }) {
   const [q, setQ] = useState("");
   const list = nav.filter((n) => n.name.toLowerCase().includes(q.trim().toLowerCase()));
   return (
-    <Sheet open={open} onClose={onClose} label="Menu categories">
+    <Sheet open={open} onClose={onClose} label={title}>
       <SheetHeader
         icon={<UiIcon name="sheet-menu" w={15} h={15} />}
-        title="Menu Categories"
-        subtitle={`${nav.length} sections • ${dishTotal} dishes total`}
+        title={title}
+        subtitle={`${nav.length} sections • ${total}`}
         onClose={onClose}
       />
       <div className="border-b border-k-outline/15 bg-k-bg px-4 pb-[11px] pt-2.5">
