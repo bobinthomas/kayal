@@ -134,9 +134,67 @@ body {
   animation: rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
+/* Home entrance: photo settles, then text and tiles rise in turn. Delay per
+   element via --d (e.g. style={{ "--d": "0.4s" }}). */
+@keyframes hero-settle {
+  from {
+    transform: scale(1.12);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes hero-in {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes hero-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.anim-settle {
+  animation: hero-settle 2.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.anim-in {
+  animation: hero-in 0.7s cubic-bezier(0.2, 0.75, 0.25, 1) var(--d, 0s) both;
+}
+.anim-fade {
+  animation: hero-fade 0.9s ease-out var(--d, 0s) both;
+}
+/* Gentle shine across a tile photo while hovered / pressed. */
+.tile-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.22) 50%, transparent 65%);
+  transform: translateX(-120%);
+  transition: transform 0.7s ease;
+  pointer-events: none;
+}
+.tile-shine:hover::after,
+.tile-shine:active::after {
+  transform: translateX(120%);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-rise,
-  .animate-sheet {
+  .animate-sheet,
+  .anim-settle,
+  .anim-in,
+  .anim-fade {
     animation: none;
+  }
+  .tile-shine::after {
+    display: none;
   }
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { money, type MenuData, type MenuItem, type Section } from "@/lib/api";
 import HeroLogo from "./HeroLogo";
 import { categoryIcon, cutoffText, daysText, MaskIcon, SPECIALS_ICON, UiIcon } from "./menuKit";
@@ -56,7 +56,7 @@ export default function Home({
     <main className="min-h-dvh bg-k-bg pb-36 text-k-ink">
       {/* Hero: photo, dark at the top (for the logo), fading into the page */}
       <section className="relative isolate overflow-hidden">
-        <Image src={home.imageUrl} alt="" fill priority sizes="100vw" className="-z-20 object-cover" />
+        <Image src={home.imageUrl} alt="" fill priority sizes="100vw" className="anim-settle -z-20 object-cover" />
         <div
           aria-hidden="true"
           className="absolute inset-0 -z-10"
@@ -67,28 +67,28 @@ export default function Home({
         />
 
         <div className="mx-auto max-w-md px-4 pt-3 md:max-w-3xl">
-          <p className="flex items-center justify-center gap-1 text-[11px] font-semibold tracking-[0.3px] text-white/75">
+          <p className="anim-fade flex items-center justify-center gap-1 text-[11px] font-semibold tracking-[0.3px] text-white/75">
             <UiIcon name="pin" w={9.5} h={11.9} className="brightness-0 invert" />
             North West region
           </p>
 
           <HeroLogo className="mx-auto mt-6 w-[min(78%,400px)]" />
 
-          <div className="mx-auto mt-4 max-w-sm text-center">
+          <div className="anim-in mx-auto mt-4 max-w-sm text-center" style={{ "--d": "0.9s" } as CSSProperties}>
             <h1 className="text-[22px] font-bold leading-tight tracking-[-0.4px] text-white md:text-3xl">{home.headline}</h1>
             {home.text && <p className="mt-1.5 text-[13px] leading-[18px] text-white/80">{home.text}</p>}
           </div>
 
           {/* The three choices, laid over the faded lower part of the hero */}
           <ul className={`mt-8 grid gap-2.5 pb-4 ${tiles.length === 3 ? "grid-cols-3" : tiles.length === 2 ? "grid-cols-2" : "grid-cols-1"}`}>
-            {tiles.map((t) => {
+            {tiles.map((t, n) => {
               const icon = t.section === "specials" ? SPECIALS_ICON : t.section === "grocery" ? categoryIcon("sides-pickles") : categoryIcon("main-course-meat");
               return (
-                <li key={t.section}>
+                <li key={t.section} className="anim-in" style={{ "--d": `${1.15 + n * 0.12}s` } as CSSProperties}>
                   <button
                     type="button"
                     onClick={() => onSection(t.section)}
-                    className="group relative block aspect-[4/7] w-full overflow-hidden rounded-2xl bg-k-deep text-left shadow-[0_10px_24px_-10px_rgba(0,56,32,0.55)] transition active:scale-[0.98] md:aspect-[4/3]"
+                    className="tile-shine group relative block aspect-[4/7] w-full overflow-hidden rounded-2xl bg-k-deep text-left shadow-[0_10px_24px_-10px_rgba(0,56,32,0.55)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_16px_30px_-12px_rgba(0,56,32,0.6)] active:scale-[0.97] md:aspect-[4/3]"
                   >
                     {t.photo ? (
                       <Image src={t.photo} alt="" fill sizes="(min-width: 768px) 260px, 34vw" className="object-cover transition duration-500 group-hover:scale-105" />
@@ -122,10 +122,11 @@ export default function Home({
       <div className="mx-auto max-w-md px-4 md:max-w-3xl">
         {facts.length > 0 && (
           <ul className={`grid gap-2.5 pt-2 ${facts.length === 3 ? "grid-cols-3" : facts.length === 2 ? "grid-cols-2" : "grid-cols-1"}`}>
-            {facts.map((f) => (
+            {facts.map((f, n) => (
               <li
                 key={f.title}
-                className="flex flex-col items-center gap-1.5 rounded-2xl border border-k-outline/20 bg-white px-2 py-3 text-center shadow-[0_2px_8px_-2px_rgba(17,24,39,0.06),0_1px_3px_0_rgba(15,81,50,0.04)]"
+                style={{ "--d": `${1.6 + n * 0.1}s` } as CSSProperties}
+                className="anim-in flex flex-col items-center gap-1.5 rounded-2xl border border-k-outline/20 bg-white px-2 py-3 text-center shadow-[0_2px_8px_-2px_rgba(17,24,39,0.06),0_1px_3px_0_rgba(15,81,50,0.04)]"
               >
                 <span className="grid size-9 place-items-center rounded-full bg-k-tint text-k-green [&_svg]:size-[18px]">{f.icon}</span>
                 <span className="text-xs font-bold leading-4 tracking-[0.12px] text-k-ink">{f.title}</span>
