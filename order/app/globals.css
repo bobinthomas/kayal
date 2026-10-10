@@ -102,6 +102,12 @@ body {
   -webkit-mask: var(--icon) center / contain no-repeat;
 }
 
+/* Hero logo on a dark photo: the wordmark's white highlight layers only
+   blend in on white, so on dark they read as an outline — hide them. */
+.hero-logo path[fill="white"] {
+  display: none;
+}
+
 @keyframes sheet-up {
   from {
     transform: translateY(100%);

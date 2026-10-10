@@ -1,9 +1,11 @@
 "use client";
 
 import Image from "next/image";
+import type { ReactNode } from "react";
 import { money, type MenuData, type MenuItem, type Section } from "@/lib/api";
 import HeroLogo from "./HeroLogo";
 import { categoryIcon, cutoffText, daysText, MaskIcon, SPECIALS_ICON, UiIcon } from "./menuKit";
+import { Icon } from "./ui";
 
 type Tile = { section: Section; title: string; note: string; count: string; photo: string | null };
 
@@ -44,11 +46,11 @@ export default function Home({
   ];
 
   const freeFrom = menu.zones.find((z) => z.free_over_cents > 0)?.free_over_cents;
-  const facts = [
-    menu.delivery.deliveryEnabled && menu.zones.length > 0 ? "Delivery across North West Sydney" : "",
-    freeFrom ? `Free delivery over ${money(freeFrom).replace(".00", "")}` : "",
-    menu.delivery.pickupEnabled ? "Pickup available" : "",
-  ].filter(Boolean);
+  const facts: { icon: ReactNode; title: string; text: string }[] = [
+    ...(menu.delivery.deliveryEnabled && menu.zones.length > 0 ? [{ icon: Icon.truck, title: "Delivery", text: "North West Sydney" }] : []),
+    ...(freeFrom ? [{ icon: Icon.bag, title: "Free delivery", text: `Over ${money(freeFrom).replace(".00", "")}` }] : []),
+    ...(menu.delivery.pickupEnabled ? [{ icon: Icon.store, title: "Pickup", text: "From our kitchen" }] : []),
+  ];
 
   return (
     <main className="min-h-dvh bg-k-bg pb-36 text-k-ink">
@@ -86,7 +88,7 @@ export default function Home({
                   <button
                     type="button"
                     onClick={() => onSection(t.section)}
-                    className="group relative block aspect-[3/4] w-full overflow-hidden rounded-2xl bg-k-deep text-left shadow-[0_10px_24px_-10px_rgba(0,56,32,0.55)] transition active:scale-[0.98] md:aspect-[4/3]"
+                    className="group relative block aspect-[4/7] w-full overflow-hidden rounded-2xl bg-k-deep text-left shadow-[0_10px_24px_-10px_rgba(0,56,32,0.55)] transition active:scale-[0.98] md:aspect-[4/3]"
                   >
                     {t.photo ? (
                       <Image src={t.photo} alt="" fill sizes="(min-width: 768px) 260px, 34vw" className="object-cover transition duration-500 group-hover:scale-105" />
@@ -119,10 +121,15 @@ export default function Home({
 
       <div className="mx-auto max-w-md px-4 md:max-w-3xl">
         {facts.length > 0 && (
-          <ul className="flex flex-wrap justify-center gap-2 pt-2">
+          <ul className={`grid gap-2.5 pt-2 ${facts.length === 3 ? "grid-cols-3" : facts.length === 2 ? "grid-cols-2" : "grid-cols-1"}`}>
             {facts.map((f) => (
-              <li key={f} className="rounded-full border border-k-outline/30 bg-white px-3 py-1.5 text-xs font-medium text-k-text">
-                {f}
+              <li
+                key={f.title}
+                className="flex flex-col items-center gap-1.5 rounded-2xl border border-k-outline/20 bg-white px-2 py-3 text-center shadow-[0_2px_8px_-2px_rgba(17,24,39,0.06),0_1px_3px_0_rgba(15,81,50,0.04)]"
+              >
+                <span className="grid size-9 place-items-center rounded-full bg-k-tint text-k-green [&_svg]:size-[18px]">{f.icon}</span>
+                <span className="text-xs font-bold leading-4 tracking-[0.12px] text-k-ink">{f.title}</span>
+                <span className="text-[11px] leading-[14px] text-k-text">{f.text}</span>
               </li>
             ))}
           </ul>

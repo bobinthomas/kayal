@@ -117,7 +117,7 @@ export default function HeroLogo({ className = "" }: { className?: string }) {
       ref={ref}
       role="img"
       aria-label="Kayal Foods"
-      className={`[&_svg]:block [&_svg]:h-auto [&_svg]:w-full ${className}`}
+      className={`hero-logo [&_svg]:block [&_svg]:h-auto [&_svg]:w-full ${className}`}
       dangerouslySetInnerHTML={{ __html: LOGO_SVG }}
     />
   );
