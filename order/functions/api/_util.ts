@@ -67,11 +67,16 @@ export interface OrderRow {
   confirmed_at: string | null;
 }
 
+export const SECTIONS = ["menu", "grocery", "specials"] as const;
+export type Section = (typeof SECTIONS)[number];
+
 export interface OrderItem {
   id: string;
   name: string;
   qty: number;
   unit_cents: number;
+  /** Storefront section when ordered (orders before sections have none). */
+  section?: Section;
 }
 
 // Delivery fee for an area: flat fee, waived once the subtotal reaches the
@@ -121,8 +126,12 @@ export const HOME_DEFAULTS: HomeSettings = {
 // Quantities can be fractional after a freshness adjustment (2 -> 2.2 kg).
 export const lineTotal = (i: OrderItem) => Math.round(i.unit_cents * i.qty);
 
-/** Custom items added in the admin are Groceries; everything else is Food. */
-export const isGrocery = (id: string) => id.startsWith("custom-");
+/**
+ * Grocery line? Orders record each line's section; older orders predate that,
+ * when every admin-created ("custom-…") item was a grocery.
+ */
+export const isGrocery = (i: { id: string; section?: string }) =>
+  i.section ? i.section === "grocery" : i.id.startsWith("custom-");
 
 /**
  * Member discount (on food), GST and total for a given food subtotal and

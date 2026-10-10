@@ -22,7 +22,7 @@ export type Totals = {
 
 export function computeTotals(menu: MenuData, lines: CartLine[], loc: Location, member = false): Totals {
   const subtotal = lines.reduce((s, l) => s + l.item.price_cents * l.qty, 0);
-  const grocerySubtotal = lines.reduce((s, l) => s + (isGrocery(l.item.id) ? l.item.price_cents * l.qty : 0), 0);
+  const grocerySubtotal = lines.reduce((s, l) => s + (isGrocery(l.item) ? l.item.price_cents * l.qty : 0), 0);
   const discount = memberDiscount(menu.whatsapp, member, subtotal);
   const zone = loc.fulfilment === "delivery" ? menu.zones.find((z) => z.id === loc.zoneId) : undefined;
   const fee = zone ? deliveryFee(zone, subtotal) : 0;

@@ -263,9 +263,9 @@ function OrderRow({
   const items = JSON.parse(o.items_json) as OrderItem[];
   const original = o.original_items_json ? (JSON.parse(o.original_items_json) as OrderItem[]) : null;
   const originalById = new Map((original ?? []).map((i) => [i.id, i]));
-  const ordered = [...items.filter((i) => !isGrocery(i.id)), ...items.filter((i) => isGrocery(i.id))];
-  const hasGroceries = items.some((i) => isGrocery(i.id));
-  const grocerySub = items.filter((i) => isGrocery(i.id)).reduce((t, i) => t + lineTotal(i), 0);
+  const ordered = [...items.filter((i) => !isGrocery(i)), ...items.filter((i) => isGrocery(i))];
+  const hasGroceries = items.some((i) => isGrocery(i));
+  const grocerySub = items.filter((i) => isGrocery(i)).reduce((t, i) => t + lineTotal(i), 0);
   const where = o.fulfilment === "pickup" ? "Pickup" : (zoneName?.replace(/\s+\d{4}$/, "") ?? "Delivery");
   const st = SHORT_STATUS[o.status];
 
@@ -313,7 +313,7 @@ function OrderRow({
                 {ordered.map((i, idx) => {
                   const was = originalById.get(i.id);
                   const edited = original && (!was || was.qty !== i.qty || was.unit_cents !== i.unit_cents);
-                  const heading = (idx === 0 || isGrocery(ordered[idx - 1].id) !== isGrocery(i.id)) && hasGroceries ? (isGrocery(i.id) ? "Groceries" : "Foods") : null;
+                  const heading = (idx === 0 || isGrocery(ordered[idx - 1]) !== isGrocery(i)) && hasGroceries ? (isGrocery(i) ? "Groceries" : "Foods") : null;
                   return (
                     <Fragment key={i.id}>
                     {heading && <li className="pt-1 text-[11px] font-bold uppercase tracking-wide text-muted">{heading}</li>}

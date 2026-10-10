@@ -1,14 +1,28 @@
 export const DASHBOARD_PASSWORD_KEY = "kayal-order-dashboard-password";
 
-export type Category = { id: string; name: string; blurb: string | null };
+/** Storefront sections; each category belongs to one. */
+export type Section = "menu" | "grocery" | "specials";
+export const SECTION_LABEL: Record<Section, string> = { menu: "Restaurant menu", grocery: "Groceries", specials: "Weekend specials" };
+
+export type Category = { id: string; name: string; blurb: string | null; section: Section };
 export type MenuItem = {
   id: string;
   category_id: string;
+  section: Section;
   name: string;
   description: string | null;
   price_cents: number;
   tags: string[];
   image_url: string | null;
+  /** Pack size, e.g. "1 kg" (groceries). */
+  unit: string | null;
+  /** Final price set after weighing (groceries). */
+  weight_adjusted: boolean;
+  pickup_only: boolean;
+  /** Days served, e.g. "sat,sun"; null = any day (specials). */
+  available_days: string | null;
+  /** Last time to order for the week, e.g. "fri 18:00" (specials). */
+  cutoff: string | null;
 };
 export type Zone = {
   id: string;
@@ -59,7 +73,7 @@ export type MenuData = {
 
 export type HomeScreen = { badge: string; headline: string; text: string; buttonLabel: string; imageUrl: string };
 
-export type OrderItem = { id: string; name: string; qty: number; unit_cents: number };
+export type OrderItem = { id: string; name: string; qty: number; unit_cents: number; section?: Section };
 export type Proof = {
   id?: string;
   order_id?: string;
@@ -96,10 +110,15 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
 // Quantities can be fractional after a freshness adjustment (2 -> 2.2 kg).
 export const lineTotal = (i: { qty: number; unit_cents: number }) => Math.round(i.unit_cents * i.qty);
 
-/** Custom items added in the admin are Groceries; everything else is Food. */
-export const isGrocery = (id: string) => id.startsWith("custom-");
-export function bySection<T>(rows: T[], idOf: (r: T) => string): { foods: T[]; groceries: T[] } {
-  return { foods: rows.filter((r) => !isGrocery(idOf(r))), groceries: rows.filter((r) => isGrocery(idOf(r))) };
+/**
+ * Grocery line? Menu items and new order lines carry their section; orders
+ * from before sections fall back to the old rule (admin-created "custom-…"
+ * items were groceries). Mirrors isGrocery() in functions/api/_util.ts.
+ */
+export const isGrocery = (i: { id: string; section?: string }) =>
+  i.section ? i.section === "grocery" : i.id.startsWith("custom-");
+export function bySection<T>(rows: T[], itemOf: (r: T) => { id: string; section?: string }): { foods: T[]; groceries: T[] } {
+  return { foods: rows.filter((r) => !isGrocery(itemOf(r))), groceries: rows.filter((r) => isGrocery(itemOf(r))) };
 }
 export const qtyText = (q: number) => String(Math.round(q * 1000) / 1000);
 
@@ -269,6 +288,7 @@ export const markWhatsAppAdded = (id: string, added = true) =>
 export type AdminMenuItem = {
   id: string;
   category_id: string;
+  section: Section;
   name: string;
   description: string | null;
   price_cents: number;
@@ -276,25 +296,64 @@ export type AdminMenuItem = {
   image_url: string | null;
   available: number;
   listed: number;
+  sku: string | null;
+  unit: string | null;
+  weight_adjusted: number;
+  pickup_only: number;
+  available_days: string | null;
+  cutoff: string | null;
 };
+export type AdminCategory = { id: string; name: string; blurb: string | null; section: Section; sort: number };
 
-export async function fetchAdminMenu(): Promise<
-  Result<{ categories: { id: string; name: string }[]; items: AdminMenuItem[] }>
-> {
-  return parse(await fetch("/api/admin-menu", { headers: adminHeaders() }));
-}
-
-export const menuAction = (body: {
-  action: "list" | "unlist" | "availability" | "popular" | "image" | "create" | "update" | "delete";
-  id?: string;
-  available?: boolean;
-  popular?: boolean;
+/** Item fields the admin can set (create sends them all, update only changes). */
+export type ItemInput = {
+  categoryId?: string;
   name?: string;
   description?: string;
   priceCents?: number;
   tags?: string[];
   imageUrl?: string;
+  sku?: string;
+  unit?: string;
+  weightAdjusted?: boolean;
+  pickupOnly?: boolean;
+  availableDays?: string[];
+  cutoff?: string;
+};
+
+export type ImportSummary = {
+  dryRun: boolean;
+  created: number;
+  updated: number;
+  newCategories: string[];
+  errors: { row: number; error: string }[];
+};
+
+export async function fetchAdminMenu(): Promise<
+  Result<{ categories: AdminCategory[]; items: AdminMenuItem[] }>
+> {
+  return parse(await fetch("/api/admin-menu", { headers: adminHeaders() }));
+}
+
+export const menuAction = (
+  body: {
+    action: "list" | "unlist" | "availability" | "popular" | "image" | "create" | "update" | "delete";
+    id?: string;
+    available?: boolean;
+    popular?: boolean;
+  } & ItemInput,
+) => adminPost("/api/admin-menu", body);
+
+export const categoryAction = (body: {
+  action: "category-create" | "category-update";
+  id?: string;
+  name: string;
+  blurb?: string;
+  section: Section;
 }) => adminPost("/api/admin-menu", body);
+
+export const importGroceries = (rows: Record<string, string>[], dryRun: boolean) =>
+  adminPost("/api/admin-menu", { action: "import", rows, dryRun }) as Promise<Result<ImportSummary>>;
 
 // ---- admin settings & delivery areas ----
 

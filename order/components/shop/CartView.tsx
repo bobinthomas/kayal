@@ -19,7 +19,7 @@ export default function CartView({
   onBack: () => void;
   onCheckout: () => void;
 }) {
-  const sections = bySection(lines, (l) => l.item.id);
+  const sections = bySection(lines, (l) => l.item);
   return (
     <main className="min-h-dvh bg-white pb-10">
       <div className="mx-auto max-w-md px-5 pt-6 md:max-w-lg">

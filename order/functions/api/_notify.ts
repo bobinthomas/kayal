@@ -70,8 +70,8 @@ function invoiceLines(order: OrderRow, payment: PaymentSettings, orderUrl: strin
     if (changes.length) lines.push("", "We adjusted your order to what's fresh and available:", ...changes);
     if (order.adjustment_note) lines.push("", `Note from Kayal: ${order.adjustment_note}`);
   }
-  const foods = items.filter((i) => !isGrocery(i.id));
-  const groceries = items.filter((i) => isGrocery(i.id));
+  const foods = items.filter((i) => !isGrocery(i));
+  const groceries = items.filter((i) => isGrocery(i));
   const itemLine = (i: OrderItem) => `${i.name}  x${qtyText(i.qty)}  ${money(i.unit_cents)} = ${money(lineTotal(i))}`;
   const sum = (rows: OrderItem[]) => rows.reduce((t, i) => t + lineTotal(i), 0);
   lines.push("", "---");

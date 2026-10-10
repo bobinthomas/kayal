@@ -12,7 +12,7 @@
  */
 import { checkAdminAuth, type AdminEnv } from "./_auth";
 import { notifyOrder, type NotifyEnv } from "./_notify";
-import { json, lineTotal, priceOrder, type OrderItem, type OrderRow } from "./_util";
+import { json, lineTotal, priceOrder, type OrderItem, type OrderRow, type Section } from "./_util";
 
 interface Env extends AdminEnv, NotifyEnv {}
 
@@ -47,13 +47,18 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     // Names for dishes added by the admin come from the menu, never the client.
     const newIds = b.items.map((l) => l.id ?? "").filter((id) => id && !placedById.has(id));
     const menuNames = new Map<string, string>();
+    const menuSections = new Map<string, Section>();
     if (newIds.length) {
       const rows = await env.DB.prepare(
-        `SELECT id, name FROM menu_items WHERE id IN (${newIds.map(() => "?").join(",")})`,
+        `SELECT m.id, m.name, c.section FROM menu_items m JOIN categories c ON c.id = m.category_id
+         WHERE m.id IN (${newIds.map(() => "?").join(",")})`,
       )
         .bind(...newIds)
-        .all<{ id: string; name: string }>();
-      rows.results.forEach((r) => menuNames.set(r.id, r.name));
+        .all<{ id: string; name: string; section: Section }>();
+      rows.results.forEach((r) => {
+        menuNames.set(r.id, r.name);
+        menuSections.set(r.id, r.section);
+      });
     }
 
     const seen = new Set<string>();
@@ -72,7 +77,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         return json({ ok: false, error: `Check the price for "${name}".` }, 400);
       }
       seen.add(id);
-      items.push({ id, name, qty, unit_cents: unit });
+      const section = placedById.get(id)?.section ?? menuSections.get(id);
+      items.push({ id, name, qty, unit_cents: unit, ...(section && { section }) });
     }
   }
 

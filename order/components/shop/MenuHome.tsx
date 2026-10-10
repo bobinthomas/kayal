@@ -66,7 +66,7 @@ export default function MenuHome({
   }, [focusSearch]);
 
   const grocery = section === "groceries";
-  const split = useMemo(() => bySection(menu.items, (i) => i.id), [menu.items]);
+  const split = useMemo(() => bySection(menu.items, (i) => i), [menu.items]);
   const filterCount = Object.values(filters).filter(Boolean).length;
 
   const matches = useCallback(

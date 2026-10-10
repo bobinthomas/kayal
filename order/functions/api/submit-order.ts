@@ -12,6 +12,7 @@ import {
   randomToken,
   type OrderItem,
   type OrderRow,
+  type Section,
 } from "./_util";
 
 interface Env extends NotifyEnv {
@@ -107,10 +108,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   const ids = [...qtyById.keys()];
   const rows = await env.DB.prepare(
-    `SELECT id, name, price_cents, available, listed FROM menu_items WHERE id IN (${ids.map(() => "?").join(",")})`,
+    `SELECT m.id, m.name, m.price_cents, m.available, m.listed, c.section
+     FROM menu_items m JOIN categories c ON c.id = m.category_id WHERE m.id IN (${ids.map(() => "?").join(",")})`,
   )
     .bind(...ids)
-    .all<{ id: string; name: string; price_cents: number; available: number; listed: number }>();
+    .all<{ id: string; name: string; price_cents: number; available: number; listed: number; section: Section }>();
   const byId = new Map(rows.results.map((r) => [r.id, r]));
 
   const items: OrderItem[] = [];
@@ -119,7 +121,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     if (!row || !row.available || !row.listed) {
       return json({ ok: false, error: `"${row?.name ?? id}" is no longer available.` }, 400);
     }
-    items.push({ id, name: row.name, qty, unit_cents: row.price_cents });
+    items.push({ id, name: row.name, qty, unit_cents: row.price_cents, section: row.section });
   }
   const subtotal = items.reduce((s, i) => s + i.unit_cents * i.qty, 0);
 

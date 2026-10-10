@@ -9,6 +9,7 @@ import {
   money,
   qtyText,
   type AdminMenuItem,
+  type Section,
   type AdminOrder,
   type OrderItem,
   type Settings,
@@ -20,13 +21,14 @@ import {
  * leave a note, see old → new total, then confirm and send the final invoice.
  * The server recomputes everything; the preview here mirrors it.
  */
-type Line = { id: string; name: string; qty: string; price: string; orig?: OrderItem };
+type Line = { id: string; name: string; qty: string; price: string; section?: Section; orig?: OrderItem };
 
 const toLine = (i: OrderItem): Line => ({
   id: i.id,
   name: i.name,
   qty: qtyText(i.qty),
   price: (i.unit_cents / 100).toFixed(2),
+  section: i.section,
   orig: i,
 });
 
@@ -50,7 +52,7 @@ export default function ReviewOrder({
   const [error, setError] = useState<string | null>(null);
 
   const parsed = lines.map((l) => ({ ...l, q: parseFloat(l.qty), cents: Math.round(parseFloat(l.price) * 100) }));
-  const ordered = [...parsed.filter((l) => !isGrocery(l.id)), ...parsed.filter((l) => isGrocery(l.id))];
+  const ordered = [...parsed.filter((l) => !isGrocery(l)), ...parsed.filter((l) => isGrocery(l))];
   const invalid = parsed.find((l) => !(l.q > 0) || !(l.cents >= 0));
   const feeCents = o.fulfilment === "delivery" ? Math.round(parseFloat(fee || "0") * 100) : 0;
 
@@ -100,7 +102,7 @@ export default function ReviewOrder({
       <ul className="mt-3 space-y-2">
         {ordered.map((l, idx) => {
           const edited = !l.orig || l.q !== l.orig.qty || l.cents !== l.orig.unit_cents;
-          const heading = (idx === 0 || isGrocery(ordered[idx - 1].id) !== isGrocery(l.id)) && ordered.some((x) => isGrocery(x.id)) ? (isGrocery(l.id) ? "Groceries" : "Foods") : null;
+          const heading = (idx === 0 || isGrocery(ordered[idx - 1]) !== isGrocery(l)) && ordered.some((x) => isGrocery(x)) ? (isGrocery(l) ? "Groceries" : "Foods") : null;
           return (
             <Fragment key={l.id}>
             {heading && <li className="pt-1 text-[11px] font-bold uppercase tracking-wide text-muted">{heading}</li>}
@@ -160,7 +162,7 @@ export default function ReviewOrder({
             disabled={!adding}
             onClick={() => {
               const m = menu.find((x) => x.id === adding);
-              if (m) setLines((ls) => [...ls, { id: m.id, name: m.name, qty: "1", price: (m.price_cents / 100).toFixed(2) }]);
+              if (m) setLines((ls) => [...ls, { id: m.id, name: m.name, qty: "1", price: (m.price_cents / 100).toFixed(2), section: m.section }]);
               setAdding("");
             }}
             className="h-9 rounded-lg bg-night px-3 text-xs font-semibold text-white disabled:opacity-40"

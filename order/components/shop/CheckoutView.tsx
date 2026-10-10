@@ -49,7 +49,7 @@ export default function CheckoutView({
     delivery ? { fulfilment: "delivery", zoneId: zone?.id ?? menu.zones[0]?.id ?? "" } : location,
     whatsappMember,
   );
-  const sections = bySection(lines, (l) => l.item.id);
+  const sections = bySection(lines, (l) => l.item);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
