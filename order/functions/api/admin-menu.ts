@@ -4,7 +4,7 @@
  *   POST -> { action, ... }
  *     Items:      "list" | "unlist" | "availability" | "popular" | "image" | "create" | "update" | "delete"
  *     Categories: "category-create" | "category-update"
- *     Groceries:  "import" { rows, dryRun } — spreadsheet rows matched on SKU
+ *     Groceries:  "import" { rows, format, dryRun } — spreadsheet rows matched on SKU
  * "list"/"unlist" control storefront visibility; "availability" is the
  * in-stock toggle; "create" adds an admin item (id "custom-…", listed
  * immediately); "delete" only removes admin items — catalog dishes synced
@@ -40,6 +40,8 @@ interface Body extends ItemFields {
   blurb?: string;
   section?: string;
   rows?: ImportRow[];
+  /** "pos" = POS stock export (price/stock only for known SKUs); default template. */
+  format?: string;
   dryRun?: boolean;
 }
 
@@ -197,10 +199,13 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return json({ ok: true });
   }
 
-  if (b.action === "import") return importGroceries(db, b.rows, b.dryRun !== false);
+  if (b.action === "import") return importGroceries(db, b.rows, b.format === "pos" ? "pos" : "template", b.dryRun !== false);
 
   if (!b.id) return json({ ok: false, error: "Missing item id." }, 400);
-  const exists = await db.prepare(`SELECT id, sku FROM menu_items WHERE id = ?`).bind(b.id).first<{ id: string; sku: string | null }>();
+  const exists = await db
+    .prepare(`SELECT id, sku, price_cents, listed FROM menu_items WHERE id = ?`)
+    .bind(b.id)
+    .first<{ id: string; sku: string | null; price_cents: number; listed: number }>();
   if (!exists) return json({ ok: false, error: "Item not found." }, 404);
 
   switch (b.action) {
@@ -236,6 +241,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       const sku = b.sku !== undefined && text(b.sku, 60).toLowerCase() === (exists.sku ?? "").toLowerCase() ? undefined : b.sku;
       const cols = await itemColumns(db, { ...b, sku }, false);
       if (typeof cols === "string") return json({ ok: false, error: cols }, 400);
+      // Imported without a price, it waited hidden; giving it one shows it.
+      if (typeof cols.price_cents === "number" && cols.price_cents > 0 && exists.price_cents === 0 && !exists.listed) cols.listed = 1;
       const names = Object.keys(cols);
       if (names.length === 0) return json({ ok: true });
       await db
@@ -262,14 +269,20 @@ const yes = (v: string | undefined, fallback: boolean) => {
 };
 
 /**
- * Grocery spreadsheet import. Rows are matched on SKU: existing items are
- * updated, new SKUs are added, unknown category names become new grocery
- * categories. With dryRun (the default) nothing is written — the admin sees
- * the summary and any row errors first.
+ * Grocery spreadsheet import, matched on SKU. Unknown category names become
+ * new grocery categories. With dryRun (the default) nothing is written — the
+ * admin sees the summary and any row errors first; a real run is one batch
+ * (all rows or none).
+ *
+ * "template" (dashboard CSV): a known SKU is fully updated from the file.
+ * "pos" (POS stock export): a known SKU only gets its price and stock —
+ * name, pack size, category, photo and shown/hidden stay as set online. New
+ * items come in hidden until they have a price; stock 0 or less = sold out.
  */
-async function importGroceries(db: D1Database, rows: ImportRow[] | undefined, dryRun: boolean) {
+async function importGroceries(db: D1Database, rows: ImportRow[] | undefined, format: "pos" | "template", dryRun: boolean) {
   if (!Array.isArray(rows) || rows.length === 0) return json({ ok: false, error: "The file has no rows." }, 400);
   if (rows.length > MAX_IMPORT_ROWS) return json({ ok: false, error: `Import at most ${MAX_IMPORT_ROWS} rows at a time.` }, 400);
+  const pos = format === "pos";
 
   const [cats, existing] = await Promise.all([
     db.prepare(`SELECT id, name, section FROM categories`).all<{ id: string; name: string; section: Section }>(),
@@ -284,59 +297,106 @@ async function importGroceries(db: D1Database, rows: ImportRow[] | undefined, dr
   const stmts: D1PreparedStatement[] = [];
   let created = 0;
   let updated = 0;
+  let hiddenNoPrice = 0;
+  let soldOut = 0;
+
+  const categoryId = (name: string) => {
+    let id = groceryCats.get(name.toLowerCase()) ?? newCats.get(name.toLowerCase())?.id;
+    if (!id) {
+      id = `${slug(name) || "groceries"}-${crypto.randomUUID().slice(0, 4)}`;
+      newCats.set(name.toLowerCase(), { id, name });
+    }
+    return id;
+  };
+  const insert = (values: Record<string, unknown>, sku: string) => {
+    const cols = Object.keys(values);
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO menu_items (id, sku, ${cols.join(", ")}, tags_json, sort)
+           VALUES (?, ?, ${cols.map(() => "?").join(", ")}, '[]', (SELECT COALESCE(MAX(sort), 0) + 1 FROM menu_items))`,
+        )
+        .bind(`custom-${crypto.randomUUID().slice(0, 8)}`, sku, ...cols.map((c) => values[c])),
+    );
+  };
 
   rows.forEach((r, i) => {
     const line = i + 2; // spreadsheet row number (row 1 is the header)
     const sku = text(r.sku, 60);
     const name = text(r.name, 120);
     const category = text(r.category, 80);
-    const price = Math.round(parseFloat(String(r.price ?? "").replace(/[$,\s]/g, "")) * 100);
+    const priceText = String(r.price ?? "").replace(/[$,\s]/g, "");
+    const price = priceText ? Math.round(parseFloat(priceText) * 100) : null;
     if (!sku) return errors.push({ row: line, error: "Missing SKU." });
     if (seen.has(sku.toLowerCase())) return errors.push({ row: line, error: `SKU "${sku}" appears twice in the file.` });
     seen.add(sku.toLowerCase());
     if (!name) return errors.push({ row: line, error: "Missing name." });
     if (!category) return errors.push({ row: line, error: "Missing category." });
-    if (!validPrice(price)) return errors.push({ row: line, error: "Price must be a number, e.g. 4.99." });
+    if (price !== null && !validPrice(price)) return errors.push({ row: line, error: "Price must be a number, e.g. 4.99." });
+    if (price === null && !pos) return errors.push({ row: line, error: "Missing price." });
+    const id = idBySku.get(sku.toLowerCase());
+
+    if (pos) {
+      const stock = parseFloat(String(r.stock ?? ""));
+      const available = Number.isFinite(stock) ? (stock > 0 ? 1 : 0) : null;
+      if (available === 0) soldOut++;
+      if (id) {
+        updated++;
+        // Price and stock only. An item that was waiting for a price shows
+        // once the POS has one.
+        const sets: string[] = [];
+        const binds: unknown[] = [];
+        if (price !== null) {
+          sets.push(`listed = CASE WHEN price_cents = 0 AND listed = 0 AND ? > 0 THEN 1 ELSE listed END`, `price_cents = ?`);
+          binds.push(price, price);
+        }
+        if (available !== null) {
+          sets.push(`available = ?`);
+          binds.push(available);
+        }
+        if (sets.length) stmts.push(db.prepare(`UPDATE menu_items SET ${sets.join(", ")} WHERE id = ?`).bind(...binds, id));
+      } else {
+        created++;
+        if (!price) hiddenNoPrice++;
+        insert(
+          {
+            category_id: categoryId(category),
+            name,
+            price_cents: price ?? 0,
+            unit: text(r.unit, 40) || null,
+            available: available ?? 1,
+            listed: price ? 1 : 0,
+          },
+          sku,
+        );
+      }
+      return;
+    }
+
     const image = cleanImageUrl(r.image_url);
     if (image === false) return errors.push({ row: line, error: "Image must be an https:// link or a /images/… path." });
-
-    let catId = groceryCats.get(category.toLowerCase()) ?? newCats.get(category.toLowerCase())?.id;
-    if (!catId) {
-      catId = `${slug(category) || "groceries"}-${crypto.randomUUID().slice(0, 4)}`;
-      newCats.set(category.toLowerCase(), { id: catId, name: category });
-    }
     const values = {
-      category_id: catId,
+      category_id: categoryId(category),
       name,
       description: text(r.description, 400) || null,
-      price_cents: price,
+      price_cents: price as number,
       unit: text(r.unit, 40) || null,
       weight_adjusted: yes(r.weight_adjusted, false) ? 1 : 0,
       image_url: image,
       available: yes(r.available, true) ? 1 : 0,
       listed: yes(r.shown, true) ? 1 : 0,
     };
-    const cols = Object.keys(values) as (keyof typeof values)[];
-    const id = idBySku.get(sku.toLowerCase());
     if (id) {
       updated++;
-      stmts.push(
-        db.prepare(`UPDATE menu_items SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`).bind(...cols.map((c) => values[c]), id),
-      );
+      const cols = Object.keys(values) as (keyof typeof values)[];
+      stmts.push(db.prepare(`UPDATE menu_items SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`).bind(...cols.map((c) => values[c]), id));
     } else {
       created++;
-      stmts.push(
-        db
-          .prepare(
-            `INSERT INTO menu_items (id, sku, ${cols.join(", ")}, tags_json, sort)
-             VALUES (?, ?, ${cols.map(() => "?").join(", ")}, '[]', (SELECT COALESCE(MAX(sort), 0) + 1 FROM menu_items))`,
-          )
-          .bind(`custom-${crypto.randomUUID().slice(0, 8)}`, sku, ...cols.map((c) => values[c])),
-      );
+      insert(values, sku);
     }
   });
 
-  const summary = { created, updated, newCategories: [...newCats.values()].map((c) => c.name), errors };
+  const summary = { format, created, updated, hiddenNoPrice, soldOut, newCategories: [...newCats.values()].map((c) => c.name), errors };
   if (dryRun || errors.length > 0) return json({ ok: true, dryRun: true, ...summary });
 
   const catStmts = [...newCats.values()].map((c) =>
@@ -346,7 +406,6 @@ async function importGroceries(db: D1Database, rows: ImportRow[] | undefined, dr
       )
       .bind(c.id, c.name),
   );
-  // One batch = one transaction: the whole file goes in, or none of it.
-  await db.batch([...catStmts, ...stmts]);
+  if (catStmts.length + stmts.length > 0) await db.batch([...catStmts, ...stmts]);
   return json({ ok: true, dryRun: false, ...summary });
 }

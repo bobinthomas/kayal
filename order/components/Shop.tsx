@@ -133,7 +133,7 @@ export default function Shop() {
 
   // Drops cart entries for dishes no longer on the menu.
   const lines = useMemo(
-    () => (menu ? menu.items.filter((i) => cart[i.id]).map((item) => ({ item, qty: cart[item.id] })) : []),
+    () => (menu ? menu.items.filter((i) => cart[i.id] && !i.sold_out).map((item) => ({ item, qty: cart[item.id] })) : []),
     [menu, cart],
   );
   const count = lines.reduce((s, l) => s + l.qty, 0);

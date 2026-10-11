@@ -662,7 +662,7 @@ function EndOfMenu() {
 /** Grocery product card: square photo, name, pack size, price (approx. when weighed). */
 function GroceryCard({ item, qty, change }: { item: MenuItem; qty: number; change: (id: string, delta: number) => void }) {
   return (
-    <li className="flex min-w-0 flex-col rounded-xl border border-k-outline/20 bg-white p-2">
+    <li className={`flex min-w-0 flex-col rounded-xl border border-k-outline/20 bg-white p-2 ${item.sold_out ? "opacity-60" : ""}`}>
       <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-k-tint">
         {item.image_url ? (
           <Image src={item.image_url} alt={item.name} fill sizes="(min-width: 768px) 25vw, 50vw" className="object-cover" />
@@ -672,7 +672,11 @@ function GroceryCard({ item, qty, change }: { item: MenuItem; qty: number; chang
           </span>
         )}
         <div className="absolute bottom-1.5 right-1.5">
-          <QtyPill qty={qty} label={item.name} onDec={() => change(item.id, -1)} onInc={() => change(item.id, 1)} />
+          {item.sold_out ? (
+            <span className="flex h-7 items-center rounded-full bg-white/90 px-3 text-[11px] font-bold tracking-[0.24px] text-k-text">Sold out</span>
+          ) : (
+            <QtyPill qty={qty} label={item.name} onDec={() => change(item.id, -1)} onInc={() => change(item.id, 1)} />
+          )}
         </div>
       </div>
       <h3 className="mt-2 line-clamp-2 px-0.5 text-sm font-semibold leading-5 text-k-ink">{item.name}</h3>

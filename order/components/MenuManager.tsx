@@ -18,6 +18,7 @@ import {
   type Section,
 } from "@/lib/api";
 import { downloadText, GROCERY_COLUMNS, parseCsv, toCsv } from "@/lib/csv";
+import { readSheet, toImportRows, type Parsed } from "@/lib/posImport";
 
 type Act = (p: ReturnType<typeof menuAction>) => Promise<boolean>;
 
@@ -560,7 +561,7 @@ function GrocerySpreadsheet({
   onImported: () => Promise<void>;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const [rows, setRows] = useState<Record<string, string>[] | null>(null);
+  const [parsed, setParsed] = useState<Parsed | null>(null);
   const [fileName, setFileName] = useState("");
   const [preview, setPreview] = useState<ImportSummary | null>(null);
   const [busy, setBusy] = useState(false);
@@ -589,27 +590,42 @@ function GrocerySpreadsheet({
     setDone(null);
     setError(null);
     setPreview(null);
-    const parsed = parseCsv(await file.text());
-    if (parsed.length === 0) return setError("That file has no rows.");
-    const missing = ["sku", "name", "category", "price"].filter((c) => !(c in parsed[0]));
-    if (missing.length) return setError(`The file needs these columns: ${missing.join(", ")}.`);
-    setFileName(file.name);
-    setRows(parsed);
     setBusy(true);
-    const r = await importGroceries(parsed, true);
+    let sheet: Record<string, string>[];
+    try {
+      sheet = /\.csv$/i.test(file.name) ? parseCsv(await file.text()) : await readSheet(file);
+    } catch {
+      setBusy(false);
+      return setError("Couldn't read that file. Use the POS export (.xls / .xlsx) or a .csv.");
+    }
+    if (sheet.length === 0) {
+      setBusy(false);
+      return setError("That file has no rows.");
+    }
+    const parsed = toImportRows(sheet);
+    if (parsed.format === "template") {
+      const missing = ["sku", "name", "category", "price"].filter((c) => !(c in sheet[0]));
+      if (missing.length) {
+        setBusy(false);
+        return setError(`Not a POS export, and missing template columns: ${missing.join(", ")}.`);
+      }
+    }
+    setFileName(file.name);
+    setParsed(parsed);
+    const r = await importGroceries(parsed.rows, parsed.format, true);
     setBusy(false);
     if (r.ok) setPreview(r);
     else setError(r.error);
   }
 
   async function confirm() {
-    if (!rows) return;
+    if (!parsed) return;
     setBusy(true);
-    const r = await importGroceries(rows, false);
+    const r = await importGroceries(parsed.rows, parsed.format, false);
     setBusy(false);
     if (!r.ok) return setError(r.error);
     setDone(`Imported ${fileName}: ${r.created} added, ${r.updated} updated.`);
-    setRows(null);
+    setParsed(null);
     setPreview(null);
     if (fileRef.current) fileRef.current.value = "";
     await onImported();
@@ -619,8 +635,13 @@ function GrocerySpreadsheet({
     <section className="rounded-2xl border border-leaf/15 bg-white p-4">
       <h2 className="font-semibold text-leaf">Spreadsheet</h2>
       <p className="mt-1 text-ink/60">
-        Add or update many groceries at once. Items are matched on SKU: a known SKU is updated, a new one is added. Columns:{" "}
-        {GROCERY_COLUMNS.join(", ")} (sku, name, category and price are required; yes/no columns default to yes for available and shown).
+        <strong className="text-ink">POS export:</strong> import the stock export (.xls) straight from the POS. New items come in with a tidied name and pack
+        size (fix any typos here once); items already online only get their price and stock, and no stock means sold out. Items without a price wait
+        under Hidden until they have one. Costs and stock values in the file are never sent.
+      </p>
+      <p className="mt-1 text-ink/60">
+        <strong className="text-ink">Template:</strong> or use the dashboard template ({GROCERY_COLUMNS.join(", ")}), which updates everything for a
+        known SKU.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button
@@ -642,7 +663,7 @@ function GrocerySpreadsheet({
         </button>
         <label className="cursor-pointer rounded-full bg-leaf px-4 py-1.5 font-semibold text-cream">
           Import file…
-          <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
+          <input ref={fileRef} type="file" accept=".xls,.xlsx,.csv,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
         </label>
       </div>
       {missingSku > 0 && (
@@ -656,9 +677,34 @@ function GrocerySpreadsheet({
       {preview && (
         <div className="mt-3 rounded-xl bg-cream p-3">
           <p className="font-medium">
-            {fileName}: {preview.created} new, {preview.updated} to update
-            {preview.newCategories.length > 0 && `, new categories: ${preview.newCategories.join(", ")}`}
+            {fileName} ({preview.format === "pos" ? "POS export" : "template"}): {preview.created} new, {preview.updated} to update
+            {preview.newCategories.length > 0 && ` · new aisles: ${preview.newCategories.join(", ")}`}
           </p>
+          {preview.format === "pos" && (
+            <p className="mt-1 text-ink/70">
+              {preview.hiddenNoPrice > 0 && `${preview.hiddenNoPrice} new without a price (will wait under Hidden). `}
+              {preview.soldOut > 0 && `${preview.soldOut} out of stock (sold out). `}
+              {parsed && parsed.skipped.length > 0 && `Skipped: ${parsed.skipped.join(", ")}.`}
+            </p>
+          )}
+          {parsed?.format === "pos" && preview.created > 0 && (
+            <details className="mt-2">
+              <summary className="cursor-pointer text-ink/70">How names will look ({parsed.rows.length})</summary>
+              <ul className="mt-1 max-h-60 overflow-auto rounded-lg bg-white p-2 text-xs">
+                {parsed.rows.map((r) => (
+                  <li key={r.sku} className="flex justify-between gap-3 py-0.5">
+                    <span>
+                      {r.name}
+                      {r.unit && <span className="text-ink/50"> · {r.unit}</span>}
+                    </span>
+                    <span className="shrink-0 text-ink/50">
+                      {r.category} · {r.price ? `$${r.price}` : "no price"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {preview.errors.length > 0 ? (
             <>
               <p className="mt-2 font-medium text-chilli">Fix these rows and choose the file again — nothing was imported:</p>

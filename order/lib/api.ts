@@ -34,6 +34,8 @@ export type MenuItem = {
   available_days: string | null;
   /** Last time to order for the week, e.g. "fri 18:00" (specials). */
   cutoff: string | null;
+  /** Listed but out of stock (groceries only; sold-out dishes aren't sent). */
+  sold_out: boolean;
 };
 export type Zone = {
   id: string;
@@ -334,6 +336,11 @@ export type ItemInput = {
 
 export type ImportSummary = {
   dryRun: boolean;
+  format: "pos" | "template";
+  /** POS: new items without a price (imported hidden). */
+  hiddenNoPrice: number;
+  /** POS: items with no stock (sold out). */
+  soldOut: number;
   created: number;
   updated: number;
   newCategories: string[];
@@ -363,8 +370,8 @@ export const categoryAction = (body: {
   section: Section;
 }) => adminPost("/api/admin-menu", body);
 
-export const importGroceries = (rows: Record<string, string>[], dryRun: boolean) =>
-  adminPost("/api/admin-menu", { action: "import", rows, dryRun }) as Promise<Result<ImportSummary>>;
+export const importGroceries = (rows: Record<string, string>[], format: "pos" | "template", dryRun: boolean) =>
+  adminPost("/api/admin-menu", { action: "import", rows, format, dryRun }) as Promise<Result<ImportSummary>>;
 
 // ---- admin settings & delivery areas ----
 

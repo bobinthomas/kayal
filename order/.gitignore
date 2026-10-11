@@ -13,3 +13,8 @@ next-env.d.ts
 
 # generated SQL
 /scripts/out/
+
+# Local business data (POS exports with costs) — never publish or commit
+/.local/
+*.xls
+*.xlsx
