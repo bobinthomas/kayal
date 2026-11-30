@@ -913,6 +913,10 @@ h3 {
   border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
   scroll-margin-top: calc(var(--site-header-height) + var(--menu-nav-height) + 1rem);
 }
+/* Dish anchors (#dish-<id>) land below the sticky header and category nav. */
+.menu-item[id] {
+  scroll-margin-top: calc(var(--site-header-height) + var(--menu-nav-height) + 1rem);
+}
 .menu-section:first-child {
   border-top: none;
   padding-top: 1rem;

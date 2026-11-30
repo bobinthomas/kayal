@@ -48,12 +48,16 @@ export default function MenuItemRow({ item }: { item: MenuItem }) {
 
   if (isFeatured) {
     return (
-      <article className="menu-item menu-item--featured">
+      <article id={`dish-${item.id}`} className="menu-item menu-item--featured">
         <p className="menu-item-featured-label">Chef Recommend</p>
         <div className="menu-item-featured-body">{body}</div>
       </article>
     );
   }
 
-  return <article className="menu-item">{body}</article>;
+  return (
+    <article id={`dish-${item.id}`} className="menu-item">
+      {body}
+    </article>
+  );
 }
