@@ -11,4 +11,18 @@ export type Review = {
   source: string;
 };
 
-export const reviews: Review[] = reviewsJson.reviews;
+type ReviewsFileShape = {
+  reviews: Review[];
+  googleRating?: number;
+  googleReviewCount?: number;
+  ratingAsOf?: string;
+};
+
+const file: ReviewsFileShape = reviewsJson;
+
+export const reviews: Review[] = file.reviews;
+
+/** Google rating, shown only when rating, count and date are all set. */
+export const googleRating = file.googleRating;
+export const googleReviewCount = file.googleReviewCount;
+export const ratingAsOf = file.ratingAsOf;

@@ -180,6 +180,11 @@ export const ReviewSchema = z.object({
 
 export const ReviewsFileSchema = z.object({
   reviews: z.array(ReviewSchema),
+  // Google rating shown on the home page only when all three are set.
+  // TODO(bobin): decide whether to show it (Google showed 3.8 from 990 reviews on 19 Nov 2026).
+  googleRating: z.number().min(0).max(5).optional(),
+  googleReviewCount: z.number().int().min(0).optional(),
+  ratingAsOf: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 export const CopyFileSchema = z.object({
