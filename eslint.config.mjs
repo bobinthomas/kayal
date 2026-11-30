@@ -15,6 +15,10 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // onam26/ is a separate Next.js project with its own lint/typecheck pipeline.
     "onam26/**",
+    // Compiled Worker bundle from `npm run cf:build` (gitignored).
+    "dist/**",
+    // Local checkout of the separate order app; not part of this project.
+    "order/**",
   ]),
 ]);
 
