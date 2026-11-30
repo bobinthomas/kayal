@@ -7,6 +7,19 @@
 /images/*
   Cache-Control: public, max-age=604800
 
+# Admin uploads have UUID file names and are never overwritten. This rule must
+# stay below /images/*: matching rules join their values, so it detaches the
+# 7-day Cache-Control first and sets its own.
+/images/home-figma/uploads/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+# Generated WebP variants carry a content hash in the file name
+# (scripts/build-image-variants.mjs), so a changed photo gets a new URL.
+
+/_img/*
+  Cache-Control: public, max-age=31536000, immutable
+
 /fonts/*
   Cache-Control: public, max-age=31536000, immutable
 
