@@ -10,7 +10,7 @@ export const douzeBenefits = [
   "Village Recipes",
   "Moorebank",
   "Banana Leaf",
-  "Game Meats",
+  "Rabbit & Buffalo",
   "Toddy",
   "Book Ahead",
 ] as const;
@@ -75,7 +75,7 @@ export const douzePillars = [
 export const douzeCommitments = [
   "Woodfire curries and porotta cooked over flame",
   "Fresh spices, banana leaf, and earthen pots",
-  "Game meats and toddy — naadan signatures",
+  "Rabbit, duck and buffalo: naadan signatures",
   "Family recipes from Kerala's backwaters",
 ] as const;
 

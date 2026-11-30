@@ -16,6 +16,10 @@
 /catering-menu /catering/ 301
 /book /contact/ 301
 
+# Renamed blog post (was weekend-and-game-meat-specials)
+/blog/weekend-and-game-meat-specials/ /blog/weekend-specials-rabbit-duck-buffalo/ 301
+/blog/weekend-and-game-meat-specials /blog/weekend-specials-rabbit-duck-buffalo/ 301
+
 # Dead WooCommerce machinery → home
 /shop/* / 301
 /shop / 301
