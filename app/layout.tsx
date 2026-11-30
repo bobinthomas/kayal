@@ -16,6 +16,8 @@ const fraunces = localFont({
   variable: "--font-fraunces",
   weight: "100 900",
   display: "swap",
+  // Not preloaded: only /home-douze/ uses it, so it should not compete with the LCP image.
+  preload: false,
 });
 
 const manrope = localFont({
@@ -23,6 +25,8 @@ const manrope = localFont({
   variable: "--font-manrope",
   weight: "200 800",
   display: "swap",
+  // Not preloaded: only /home-douze/ uses it, so it should not compete with the LCP image.
+  preload: false,
 });
 
 const notoMalayalam = localFont({
@@ -30,6 +34,8 @@ const notoMalayalam = localFont({
   variable: "--font-noto-malayalam",
   weight: "100 900",
   display: "swap",
+  // Not preloaded: Malayalam dish names sit below the fold, so it should not compete with the LCP image.
+  preload: false,
 });
 
 export const metadata: Metadata = {
