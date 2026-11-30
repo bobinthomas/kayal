@@ -8,7 +8,6 @@ import { restaurant } from "@/data/restaurant";
 import { hfHeroSlides, formatPrice } from "@/data/home-figma";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { track } from "@/lib/analytics";
-import HfReveal from "./HfReveal";
 
 const SLIDE_MS = 6000;
 
@@ -31,8 +30,9 @@ export default function HfHero() {
   const goTo = (i: number) => setActive(((i % count) + count) % count);
 
   return (
-    <HfReveal
-      as="section"
+    // A plain section, not HfReveal: the hero holds the LCP image, so it must be
+    // visible in the server HTML instead of waiting for hydration.
+    <section
       className="relative h-dvh max-h-[1000px] min-h-[480px] overflow-hidden bg-hf-ink"
       aria-roledescription="carousel"
       aria-label="Signature dishes"
@@ -50,9 +50,9 @@ export default function HfHero() {
           aria-label={`${i + 1} of ${count}`}
         >
           {slide.theme === "dark" ? (
-            <DarkSlide slide={slide} heading={i === 0} />
+            <DarkSlide slide={slide} heading={i === 0} first={i === 0} />
           ) : (
-            <LightSlide slide={slide} heading={i === 0} />
+            <LightSlide slide={slide} heading={i === 0} first={i === 0} />
           )}
         </div>
       ))}
@@ -90,7 +90,7 @@ export default function HfHero() {
           <ChevronRight className="h-4 w-4" />
         </button>
       </div>
-    </HfReveal>
+    </section>
   );
 }
 
@@ -189,19 +189,43 @@ function HeroHeadline({ heroWord, dark }: { heroWord: string; dark: boolean }) {
   );
 }
 
+/**
+ * Slide 0 holds the LCP image, so it alone is preloaded. Later slides start
+ * hidden and load lazily at low priority so they do not compete with it.
+ * (Next 16 docs: do not combine preload with loading or fetchPriority.)
+ */
+function heroImageLoading(first: boolean) {
+  return first ? { preload: true } : { loading: "lazy" as const, fetchPriority: "low" as const };
+}
+
 function heroSlideAlt(slide: (typeof hfHeroSlides)[number]): string {
   if (slide.kind === "dish" && slide.item) return `${slide.item.name} at Kayal Foods, Moorebank`;
   if (slide.kind === "custom") return slide.description;
   return "Kayal Foods, Moorebank";
 }
 
-function DarkSlide({ slide, heading = false }: { slide: (typeof hfHeroSlides)[number]; heading?: boolean }) {
+function DarkSlide({
+  slide,
+  heading = false,
+  first = false,
+}: {
+  slide: (typeof hfHeroSlides)[number];
+  heading?: boolean;
+  first?: boolean;
+}) {
   const { heroWord, image } = slide;
   return (
     <div className="relative flex h-full items-center pb-16 pt-28 lg:pb-16 lg:pt-24">
       <div className="absolute inset-0">
         {image && (
-          <Image src={image} alt={heroSlideAlt(slide)} fill priority sizes="100vw" className="object-cover" />
+          <Image
+            src={image}
+            alt={heroSlideAlt(slide)}
+            fill
+            {...heroImageLoading(first)}
+            sizes="100vw"
+            className="object-cover"
+          />
         )}
         <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/30 to-transparent" />
       </div>
@@ -226,7 +250,15 @@ function DarkSlide({ slide, heading = false }: { slide: (typeof hfHeroSlides)[nu
   );
 }
 
-function LightSlide({ slide, heading = false }: { slide: (typeof hfHeroSlides)[number]; heading?: boolean }) {
+function LightSlide({
+  slide,
+  heading = false,
+  first = false,
+}: {
+  slide: (typeof hfHeroSlides)[number];
+  heading?: boolean;
+  first?: boolean;
+}) {
   const { heroWord, image: dishImage } = slide;
   return (
     <div className="flex h-full items-center bg-white pb-16 pt-28 lg:pb-16 lg:pt-24">
@@ -252,7 +284,7 @@ function LightSlide({ slide, heading = false }: { slide: (typeof hfHeroSlides)[n
               src={dishImage}
               alt={slide.kind === "dish" ? slide.item.name : slide.heroWord}
               fill
-              priority
+              {...heroImageLoading(first)}
               sizes="(min-width: 1024px) 400px, 80vw"
               className="object-contain"
             />
