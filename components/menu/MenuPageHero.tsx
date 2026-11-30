@@ -17,7 +17,8 @@ export default function MenuPageHero() {
             fill
             className="object-cover"
             sizes="100vw"
-            priority
+            loading="eager"
+            fetchPriority="high"
           />
           <div className="menu-hero-overlay" aria-hidden="true" />
           <div className="menu-hero-text">

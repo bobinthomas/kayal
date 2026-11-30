@@ -190,12 +190,14 @@ function HeroHeadline({ heroWord, dark }: { heroWord: string; dark: boolean }) {
 }
 
 /**
- * Slide 0 holds the LCP image, so it alone is preloaded. Later slides start
- * hidden and load lazily at low priority so they do not compete with it.
- * (Next 16 docs: do not combine preload with loading or fetchPriority.)
+ * Slide 0 holds the LCP image, so it alone loads eagerly at high priority
+ * (Next 16 recommends this over `preload`, which does not set fetchpriority).
+ * Later slides start hidden and load lazily at low priority.
  */
 function heroImageLoading(first: boolean) {
-  return first ? { preload: true } : { loading: "lazy" as const, fetchPriority: "low" as const };
+  return first
+    ? { loading: "eager" as const, fetchPriority: "high" as const }
+    : { loading: "lazy" as const, fetchPriority: "low" as const };
 }
 
 function heroSlideAlt(slide: (typeof hfHeroSlides)[number]): string {

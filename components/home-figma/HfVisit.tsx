@@ -44,7 +44,8 @@ export default function HfVisit() {
             src={img.src}
             alt={img.alt}
             fill
-            priority={i === 0}
+            // Below the fold: lazy, so it does not compete with the hero's LCP image.
+            loading="lazy"
             aria-hidden={i !== active}
             sizes="(min-width: 1024px) 600px, 100vw"
             className={`object-cover transition-opacity duration-1000 ease-out ${
