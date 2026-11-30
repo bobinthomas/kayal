@@ -41,6 +41,7 @@ export default function HfPhilosophy() {
           className="inline-flex h-[46px] w-fit items-center justify-center rounded-full bg-hf-green px-6 text-sm font-semibold text-white transition-transform hover:scale-[1.03]"
         >
           Read More
+          <span className="sr-only"> about our story</span>
         </Link>
       </HfReveal>
       </div>
