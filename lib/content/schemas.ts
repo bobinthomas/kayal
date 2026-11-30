@@ -154,7 +154,10 @@ export const RestaurantFileSchema = z.object({
   }),
   socials: z.object({
     facebook: z.string().url(),
+    // TODO(bobin): confirm kayalrestaurant is the primary account
     instagram: z.string().url(),
+    // Optional second account for catering. Rendered only when set.
+    instagramCatering: z.string().url().optional(),
   }),
   hours: z.record(DaySchema, HoursDaySchema),
   policies: z.object({

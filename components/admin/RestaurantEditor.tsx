@@ -124,6 +124,13 @@ export default function RestaurantEditor({
             value={data.socials.instagram}
             onChange={(v) => setData({ ...data, socials: { ...data.socials, instagram: v } })}
           />
+          <Input
+            label="Instagram catering URL (optional)"
+            value={data.socials.instagramCatering ?? ""}
+            onChange={(v) =>
+              setData({ ...data, socials: { ...data.socials, instagramCatering: v || undefined } })
+            }
+          />
         </Section>
 
         <Section title="Hours">
