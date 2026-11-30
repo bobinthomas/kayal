@@ -154,7 +154,10 @@ export const RestaurantFileSchema = z.object({
   }),
   socials: z.object({
     facebook: z.string().url(),
+    // TODO(bobin): confirm kayalrestaurant is the primary account
     instagram: z.string().url(),
+    // Optional second account for catering. Rendered only when set.
+    instagramCatering: z.string().url().optional(),
   }),
   hours: z.record(DaySchema, HoursDaySchema),
   policies: z.object({
@@ -177,6 +180,11 @@ export const ReviewSchema = z.object({
 
 export const ReviewsFileSchema = z.object({
   reviews: z.array(ReviewSchema),
+  // Google rating shown on the home page only when all three are set.
+  // TODO(bobin): decide whether to show it (Google showed 3.8 from 990 reviews on 19 Nov 2026).
+  googleRating: z.number().min(0).max(5).optional(),
+  googleReviewCount: z.number().int().min(0).optional(),
+  ratingAsOf: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 export const CopyFileSchema = z.object({
@@ -329,7 +337,17 @@ export const BlogPostSchema = z.object({
   body: z.string().min(1).max(20000),
   seoTitle: z.preprocess(emptyToUndefined, z.string().max(70).optional()),
   seoDescription: z.preprocess(emptyToUndefined, z.string().max(160).optional()),
+  // Drafts are kept in the file but never built: no page, sitemap entry or card.
+  // Posts saved before this field existed have no status and stay published.
+  status: z.enum(["draft", "published"]).default("published"),
 });
+
+/** String fields of a post that still contain a "TODO(" note. */
+export function blogPostTodoFields(post: Record<string, unknown>): string[] {
+  return Object.entries(post)
+    .filter(([, value]) => typeof value === "string" && value.includes("TODO("))
+    .map(([key]) => key);
+}
 
 export const BlogFileSchema = z
   .object({
@@ -349,6 +367,15 @@ export const BlogFileSchema = z
         });
       }
       seen.add(post.slug);
+      if (post.status === "published") {
+        for (const field of blogPostTodoFields(post)) {
+          ctx.addIssue({
+            code: "custom",
+            message: "Remove TODO notes before publishing",
+            path: ["posts", idx, field],
+          });
+        }
+      }
     });
   });
 

@@ -46,6 +46,7 @@ export default function HfBlogPosts() {
                   <p className="text-sm leading-relaxed text-hf-body">{post.excerpt}</p>
                   <span className="mt-1 inline-flex items-center gap-1.5 text-[13px] font-bold text-hf-ink">
                     Read More <ArrowRight className="h-3 w-3" />
+                    <span className="sr-only"> about {post.title}</span>
                   </span>
                 </div>
               </Link>

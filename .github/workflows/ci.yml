@@ -54,3 +54,6 @@ jobs:
             --assert.assertions.categories:seo=error \
             --assert.assertions.categories:accessibility=error \
             --upload.target=temporary-public-storage || true
+          # Mobile run for the home page (Lighthouse's default mobile emulation).
+          # LCP over 2.5 s is a warning only, never a failure.
+          npx -y @lhci/cli@0.14.x autorun --config=./lighthouserc.mobile.json || true

@@ -128,6 +128,16 @@ export default function SiteFooter() {
               © {new Date().getFullYear()} {restaurant.name}. All rights reserved.
             </p>
             <div className="flex items-center gap-4">
+              {restaurant.socials.instagramCatering ? (
+                <a
+                  href={restaurant.socials.instagramCatering}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs text-white/50 hover:text-white"
+                >
+                  Catering on Instagram
+                </a>
+              ) : null}
               <Link href="/privacy" className="text-xs text-white/50 hover:text-white">
                 Privacy policy
               </Link>

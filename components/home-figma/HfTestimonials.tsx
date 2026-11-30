@@ -1,10 +1,8 @@
 import Image from "next/image";
 import { Star, Quote } from "lucide-react";
 import { restaurant } from "@/data/restaurant";
-import { reviews, type Review } from "@/data/reviews";
+import { reviews, googleRating, googleReviewCount, ratingAsOf, type Review } from "@/data/reviews";
 import HfReveal from "./HfReveal";
-
-const RATING = 4.1;
 
 function Stars({ className = "" }: { className?: string }) {
   return (
@@ -48,11 +46,16 @@ function QuoteCard({ review, className = "" }: { review: Review; className?: str
 }
 
 function RatingCard() {
+  const showRating =
+    googleRating !== undefined && googleReviewCount !== undefined && ratingAsOf !== undefined;
   return (
     <div className="flex flex-col justify-center gap-2 rounded-3xl bg-hf-red p-7 text-white">
-      <p className="font-hf-heading text-4xl">{RATING}</p>
+      {showRating ? <p className="font-hf-heading text-4xl">{googleRating}</p> : null}
       <Stars />
-      <p className="text-xs text-white/75">Rated on Google</p>
+      <p className="text-xs text-white/75">
+        Rated on Google
+        {showRating ? ` from ${googleReviewCount} reviews` : null}
+      </p>
     </div>
   );
 }

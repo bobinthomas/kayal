@@ -5,7 +5,8 @@ import { useAdminContent } from "./useAdminContent";
 import { uploadImage } from "./adminApi";
 import { resizeImageFile } from "./resizeImage";
 import SaveBar from "./SaveBar";
-import type { BlogFile, BlogPost } from "@/lib/content/schemas";
+import PostBody from "@/components/blog/PostBody";
+import { blogPostTodoFields, type BlogFile, type BlogPost } from "@/lib/content/schemas";
 
 const UPLOAD_ERROR_MESSAGES: Record<string, string> = {
   unsupported_type: "That file type isn't supported — use JPEG, PNG, or WebP.",
@@ -51,6 +52,37 @@ function Field({
 }
 
 const inputClass = "w-full rounded-lg border border-neutral-300 p-2 text-sm";
+
+// Posts saved before drafts existed have no status: they are published.
+function isDraft(post: BlogPost): boolean {
+  return post.status === "draft";
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  title: "title",
+  slug: "web address",
+  category: "category",
+  imageAlt: "photo description",
+  excerpt: "short summary",
+  body: "post text",
+  seoTitle: "search title",
+  seoDescription: "search description",
+};
+
+/**
+ * Turns server issues like { path: ["posts", 3, "body"], message } into
+ * "“Post title” (post text): message", so it is clear which post to fix.
+ */
+function describeIssues(issues: unknown[] | null | undefined, posts: BlogPost[]): unknown[] | null | undefined {
+  return issues?.map((issue) => {
+    if (!issue || typeof issue !== "object" || !("path" in issue)) return issue;
+    const { path, message } = issue as { path: unknown; message: unknown };
+    if (!Array.isArray(path) || path[0] !== "posts" || typeof path[1] !== "number") return issue;
+    const post = posts[path[1]];
+    const field = typeof path[2] === "string" ? ` (${FIELD_LABELS[path[2]] ?? path[2]})` : "";
+    return `“${post?.title || post?.slug || `post ${path[1] + 1}`}”${field}: ${String(message)}`;
+  });
+}
 
 function PostPhoto({
   image,
@@ -149,6 +181,7 @@ export default function BlogEditor({
   const current = data;
   const index = Math.min(selected, current.posts.length - 1);
   const post = current.posts[index];
+  const postTodoFields = blogPostTodoFields(post);
 
   const listOrder = current.posts
     .map((p, i) => ({ p, i }))
@@ -169,6 +202,8 @@ export default function BlogEditor({
       publishedAt: todayIso(),
       excerpt: "",
       body: "",
+      // New posts start as drafts: nothing goes live until "Publish now".
+      status: "draft",
     };
     setData({ ...current, posts: [...current.posts, fresh] });
     setSelected(current.posts.length);
@@ -185,11 +220,20 @@ export default function BlogEditor({
 
   return (
     <div>
-      <SaveBar dirty={dirty} saving={saving} error={error} issues={issues} conflict={conflict} onSave={save} onReload={reload} />
+      <SaveBar
+        dirty={dirty}
+        saving={saving}
+        error={error}
+        issues={describeIssues(issues, current.posts)}
+        conflict={conflict}
+        onSave={save}
+        onReload={reload}
+      />
       <div className="mx-auto max-w-2xl space-y-5 p-4">
         <p className="text-sm text-neutral-500">
-          Each post gets its own page at <code>/blog/your-post-address/</code>, listed on <code>/blog/</code> and in
-          the sitemap. The newest three appear on the home page.
+          Each published post gets its own page at <code>/blog/your-post-address/</code>, listed on{" "}
+          <code>/blog/</code> and in the sitemap. The newest three appear on the home page. Drafts are saved here but
+          never appear on the site. Note: the GitHub repository is public, so saved drafts can be read there.
         </p>
 
         <fieldset className="space-y-3 rounded-xl border border-neutral-200 p-4">
@@ -239,7 +283,14 @@ export default function BlogEditor({
                   }`}
                 >
                   <span className="truncate">{p.title || "(untitled)"}</span>
-                  <span className="shrink-0 text-xs text-neutral-400">{p.publishedAt}</span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    {isDraft(p) && (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                        Draft
+                      </span>
+                    )}
+                    <span className="text-xs text-neutral-400">{p.publishedAt}</span>
+                  </span>
                 </button>
               </li>
             ))}
@@ -255,6 +306,40 @@ export default function BlogEditor({
 
         <fieldset key={index} className="space-y-4 rounded-xl border border-neutral-200 p-4">
           <legend className="px-1 text-sm font-semibold text-neutral-700">Edit post</legend>
+
+          <div className="flex flex-wrap items-center gap-3 rounded-lg bg-neutral-50 p-3">
+            <Field label="Status">
+              <select
+                value={isDraft(post) ? "draft" : "published"}
+                onChange={(e) => updatePost({ status: e.target.value as BlogPost["status"] })}
+                className={inputClass}
+              >
+                <option value="draft">Draft (not on the site)</option>
+                <option value="published">Published</option>
+              </select>
+            </Field>
+            {isDraft(post) && (
+              <button
+                type="button"
+                onClick={() => updatePost({ status: "published", publishedAt: todayIso() })}
+                className="mt-4 rounded-full bg-emerald-700 px-4 py-2 text-sm font-semibold text-white"
+              >
+                Publish now
+              </button>
+            )}
+            <span className="w-full text-xs text-neutral-400">
+              {isDraft(post)
+                ? "“Publish now” sets the status to Published and the date to today. It goes live when you press Save."
+                : "This post is live. Switch to Draft and save to take it off the site."}
+            </span>
+          </div>
+
+          {!isDraft(post) && postTodoFields.length > 0 && (
+            <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+              This post still has TODO notes in: {postTodoFields.map((f) => FIELD_LABELS[f] ?? f).join(", ")}.
+              Remove them, or set it back to Draft, before saving. Published posts with TODO notes are refused.
+            </div>
+          )}
 
           <Field label="Title">
             <input
@@ -342,6 +427,20 @@ export default function BlogEditor({
               className={inputClass}
             />
           </Field>
+
+          <details className="rounded-lg border border-neutral-200 p-3">
+            <summary className="cursor-pointer text-xs font-semibold text-neutral-600">
+              Preview the post text (read-only)
+            </summary>
+            <div className="mt-4 rounded-lg bg-white p-4">
+              <h2 className="mb-4 font-hf-heading text-3xl font-semibold text-hf-ink">{post.title || "(untitled)"}</h2>
+              {post.body.trim() ? (
+                <PostBody body={post.body} />
+              ) : (
+                <p className="text-sm text-neutral-400">Nothing to preview yet.</p>
+              )}
+            </div>
+          </details>
 
           <details className="rounded-lg bg-neutral-50 p-3">
             <summary className="cursor-pointer text-xs font-semibold text-neutral-600">

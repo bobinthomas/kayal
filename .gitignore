@@ -44,3 +44,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Lighthouse baseline reports
+lh-*.json
+
+# Generated responsive image variants (scripts/build-image-variants.mjs)
+/public/_img/
+/lib/generated/

@@ -26,12 +26,12 @@ export default function ReviewsEditor({
   function update(index: number, patch: Partial<(typeof reviews)[number]>) {
     const next = reviews.slice();
     next[index] = { ...next[index], ...patch };
-    setData({ reviews: next });
+    setData({ ...data, reviews: next });
   }
 
   function remove(index: number) {
     if (!window.confirm("Delete this review?")) return;
-    setData({ reviews: reviews.filter((_, i) => i !== index) });
+    setData({ ...data, reviews: reviews.filter((_, i) => i !== index) });
   }
 
   function move(index: number, dir: -1 | 1) {
@@ -39,17 +39,55 @@ export default function ReviewsEditor({
     if (target < 0 || target >= reviews.length) return;
     const next = reviews.slice();
     [next[index], next[target]] = [next[target], next[index]];
-    setData({ reviews: next });
+    setData({ ...data, reviews: next });
   }
 
   function add() {
-    setData({ reviews: [...reviews, emptyReview()] });
+    setData({ ...data, reviews: [...reviews, emptyReview()] });
+  }
+
+  function setRating(patch: Partial<Pick<ReviewsFile, "googleRating" | "googleReviewCount" | "ratingAsOf">>) {
+    setData({ ...data, reviews, ...patch });
   }
 
   return (
     <div>
       <SaveBar dirty={dirty} saving={saving} error={error} issues={issues} conflict={conflict} onSave={save} onReload={reload} />
       <div className="mx-auto max-w-2xl space-y-4 p-4">
+        <div className="space-y-2 rounded-xl border border-neutral-200 p-4">
+          <span className="text-xs font-medium text-neutral-400">Google rating (leave empty to hide)</span>
+          <div className="flex gap-2">
+            <input
+              type="number"
+              min={0}
+              max={5}
+              step={0.1}
+              value={data.googleRating ?? ""}
+              onChange={(e) => setRating({ googleRating: e.target.value === "" ? undefined : Number(e.target.value) })}
+              placeholder="Rating"
+              className="w-full rounded-lg border border-neutral-300 p-2 text-sm"
+            />
+            <input
+              type="number"
+              min={0}
+              step={1}
+              value={data.googleReviewCount ?? ""}
+              onChange={(e) =>
+                setRating({ googleReviewCount: e.target.value === "" ? undefined : Math.trunc(Number(e.target.value)) })
+              }
+              placeholder="Review count"
+              className="w-full rounded-lg border border-neutral-300 p-2 text-sm"
+            />
+            <input
+              type="date"
+              value={data.ratingAsOf ?? ""}
+              onChange={(e) => setRating({ ratingAsOf: e.target.value || undefined })}
+              aria-label="Rating as of"
+              className="w-full rounded-lg border border-neutral-300 p-2 text-sm"
+            />
+          </div>
+        </div>
+
         {reviews.map((review, i) => (
           <div key={i} className="space-y-2 rounded-xl border border-neutral-200 p-4">
             <div className="flex items-center justify-between">

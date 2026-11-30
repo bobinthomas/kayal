@@ -8,7 +8,6 @@ import { restaurant } from "@/data/restaurant";
 import { hfHeroSlides, formatPrice } from "@/data/home-figma";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { track } from "@/lib/analytics";
-import HfReveal from "./HfReveal";
 
 const SLIDE_MS = 6000;
 
@@ -31,8 +30,9 @@ export default function HfHero() {
   const goTo = (i: number) => setActive(((i % count) + count) % count);
 
   return (
-    <HfReveal
-      as="section"
+    // A plain section, not HfReveal: the hero holds the LCP image, so it must be
+    // visible in the server HTML instead of waiting for hydration.
+    <section
       className="relative h-dvh max-h-[1000px] min-h-[480px] overflow-hidden bg-hf-ink"
       aria-roledescription="carousel"
       aria-label="Signature dishes"
@@ -50,9 +50,9 @@ export default function HfHero() {
           aria-label={`${i + 1} of ${count}`}
         >
           {slide.theme === "dark" ? (
-            <DarkSlide slide={slide} />
+            <DarkSlide slide={slide} heading={i === 0} first={i === 0} />
           ) : (
-            <LightSlide slide={slide} />
+            <LightSlide slide={slide} heading={i === 0} first={i === 0} />
           )}
         </div>
       ))}
@@ -90,11 +90,17 @@ export default function HfHero() {
           <ChevronRight className="h-4 w-4" />
         </button>
       </div>
-    </HfReveal>
+    </section>
   );
 }
 
-function Eyebrow({ color }: { color: string }) {
+/**
+ * The eyebrow line sits in every slide. Only the first slide renders it as the
+ * page's single H1 (heading = true), with the same classes, so the design is
+ * unchanged and the heading is not repeated per slide.
+ */
+function Eyebrow({ color, heading = false }: { color: string; heading?: boolean }) {
+  const className = `text-xs font-bold uppercase tracking-[0.2em] ${color}`;
   return (
     <div className="flex items-center gap-2">
       <div className="flex items-center gap-1 text-hf-amber" aria-hidden="true">
@@ -102,9 +108,12 @@ function Eyebrow({ color }: { color: string }) {
           <Star key={i} className="h-3 w-3 fill-current" />
         ))}
       </div>
-      <p className={`text-xs font-bold uppercase tracking-[0.2em] ${color}`}>
-        Authentic Naadan Cooking · Moorebank
-      </p>
+      {heading ? (
+        // TODO(bobin): confirm H1 wording
+        <h1 className={className}>Kerala Restaurant in Moorebank, Sydney</h1>
+      ) : (
+        <p className={className}>Authentic Naadan Cooking · Moorebank</p>
+      )}
     </div>
   );
 }
@@ -180,26 +189,52 @@ function HeroHeadline({ heroWord, dark }: { heroWord: string; dark: boolean }) {
   );
 }
 
+/**
+ * Slide 0 holds the LCP image, so it alone loads eagerly at high priority
+ * (Next 16 recommends this over `preload`, which does not set fetchpriority).
+ * Later slides start hidden and load lazily at low priority.
+ */
+function heroImageLoading(first: boolean) {
+  return first
+    ? { loading: "eager" as const, fetchPriority: "high" as const }
+    : { loading: "lazy" as const, fetchPriority: "low" as const };
+}
+
 function heroSlideAlt(slide: (typeof hfHeroSlides)[number]): string {
   if (slide.kind === "dish" && slide.item) return `${slide.item.name} at Kayal Foods, Moorebank`;
   if (slide.kind === "custom") return slide.description;
   return "Kayal Foods, Moorebank";
 }
 
-function DarkSlide({ slide }: { slide: (typeof hfHeroSlides)[number] }) {
+function DarkSlide({
+  slide,
+  heading = false,
+  first = false,
+}: {
+  slide: (typeof hfHeroSlides)[number];
+  heading?: boolean;
+  first?: boolean;
+}) {
   const { heroWord, image } = slide;
   return (
     <div className="relative flex h-full items-center pb-16 pt-28 lg:pb-16 lg:pt-24">
       <div className="absolute inset-0">
         {image && (
-          <Image src={image} alt={heroSlideAlt(slide)} fill priority sizes="100vw" className="object-cover" />
+          <Image
+            src={image}
+            alt={heroSlideAlt(slide)}
+            fill
+            {...heroImageLoading(first)}
+            sizes="100vw"
+            className="object-cover"
+          />
         )}
         <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/30 to-transparent" />
       </div>
 
       <div className="relative mx-auto flex w-full max-w-[1280px] px-6 sm:px-10 lg:px-16">
         <div className="flex w-full max-w-[560px] flex-col gap-5">
-          <Eyebrow color="text-hf-amber" />
+          <Eyebrow color="text-hf-amber" heading={heading} />
           <HeroHeadline heroWord={heroWord} dark />
           <p className="max-w-md text-base leading-relaxed text-white/80">
             {slide.kind === "dish" ? (
@@ -217,13 +252,21 @@ function DarkSlide({ slide }: { slide: (typeof hfHeroSlides)[number] }) {
   );
 }
 
-function LightSlide({ slide }: { slide: (typeof hfHeroSlides)[number] }) {
+function LightSlide({
+  slide,
+  heading = false,
+  first = false,
+}: {
+  slide: (typeof hfHeroSlides)[number];
+  heading?: boolean;
+  first?: boolean;
+}) {
   const { heroWord, image: dishImage } = slide;
   return (
     <div className="flex h-full items-center bg-white pb-16 pt-28 lg:pb-16 lg:pt-24">
       <div className="mx-auto flex w-full max-w-[1280px] flex-col-reverse items-center gap-8 px-6 sm:px-10 lg:flex-row lg:items-center lg:justify-between lg:px-16">
         <div className="flex w-full max-w-[560px] flex-col gap-5">
-          <Eyebrow color="text-hf-amber" />
+          <Eyebrow color="text-hf-amber" heading={heading} />
           <HeroHeadline heroWord={heroWord} dark={false} />
           <p className="max-w-md text-base leading-relaxed text-hf-body">
             {slide.kind === "dish" ? (
@@ -243,7 +286,7 @@ function LightSlide({ slide }: { slide: (typeof hfHeroSlides)[number] }) {
               src={dishImage}
               alt={slide.kind === "dish" ? slide.item.name : slide.heroWord}
               fill
-              priority
+              {...heroImageLoading(first)}
               sizes="(min-width: 1024px) 400px, 80vw"
               className="object-contain"
             />

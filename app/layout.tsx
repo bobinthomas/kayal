@@ -16,6 +16,8 @@ const fraunces = localFont({
   variable: "--font-fraunces",
   weight: "100 900",
   display: "swap",
+  // Not preloaded: only /home-douze/ uses it, so it should not compete with the LCP image.
+  preload: false,
 });
 
 const manrope = localFont({
@@ -23,6 +25,8 @@ const manrope = localFont({
   variable: "--font-manrope",
   weight: "200 800",
   display: "swap",
+  // Not preloaded: only /home-douze/ uses it, so it should not compete with the LCP image.
+  preload: false,
 });
 
 const notoMalayalam = localFont({
@@ -30,6 +34,8 @@ const notoMalayalam = localFont({
   variable: "--font-noto-malayalam",
   weight: "100 900",
   display: "swap",
+  // Not preloaded: Malayalam dish names sit below the fold, so it should not compete with the LCP image.
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -39,7 +45,7 @@ export const metadata: Metadata = {
     template: "%s · Kayal Foods",
   },
   description:
-    "Kerala's village table, in Sydney. Naadan cooking — chatti choru, kizhi porotta, toddy and game meats — in Moorebank. Dine-in by booking: (02) 9734 9634.",
+    "Kerala home cooking in Moorebank, Sydney: Kizhi Porotta, Duck Curry, Fish Mollie and Maan (Deer) Ularthiyathu. Dine-in by booking: (02) 9734 9634.",
   openGraph: {
     type: "website",
     locale: "en_AU",
@@ -50,7 +56,6 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
   },
-  alternates: { canonical: "/" },
   ...((tracking.googleSiteVerification || tracking.bingSiteVerification) && {
     verification: {
       ...(tracking.googleSiteVerification && { google: tracking.googleSiteVerification }),

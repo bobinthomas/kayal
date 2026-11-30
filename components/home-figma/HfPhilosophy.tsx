@@ -13,7 +13,7 @@ export default function HfPhilosophy() {
             src="/images/home-figma/prep-main.png"
             alt="Preparing dishes in the Kayal Foods kitchen"
             fill
-            sizes="400px"
+            sizes="(min-width: 640px) 400px, 320px"
             className="object-cover"
           />
         </div>
@@ -22,7 +22,7 @@ export default function HfPhilosophy() {
             src="/images/home-figma/prep-overlap.png"
             alt="Dining room at Kayal Foods, warmly lit for evening service"
             fill
-            sizes="340px"
+            sizes="(min-width: 640px) 340px, 260px"
             className="object-cover"
           />
         </div>
@@ -41,6 +41,7 @@ export default function HfPhilosophy() {
           className="inline-flex h-[46px] w-fit items-center justify-center rounded-full bg-hf-green px-6 text-sm font-semibold text-white transition-transform hover:scale-[1.03]"
         >
           Read More
+          <span className="sr-only"> about our story</span>
         </Link>
       </HfReveal>
       </div>

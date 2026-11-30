@@ -44,6 +44,8 @@ export default function SpecialsPage() {
       </PageHero>
 
       <section aria-labelledby="game-heading" className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+        {/* TODO(bobin): confirm quail is served and whether the deer is wild-harvested.
+            Proposed heading that matches content/menu.json: "Rabbit. Buffalo. Deer." Live text unchanged until confirmed. */}
         <h2 id="game-heading" className="font-hf-heading text-3xl font-semibold text-hf-red">
           Rabbit. Quail. Buffalo. Wild venison.
         </h2>

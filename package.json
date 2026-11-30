@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "assets": "node scripts/generate-og.mjs",
+    "prebuild": "node scripts/build-image-variants.mjs",
     "build": "next build",
     "build:worker": "wrangler pages functions build --outdir=dist/worker",
     "cf:build": "npm run build && npm run build:worker",

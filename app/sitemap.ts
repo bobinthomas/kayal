@@ -5,7 +5,8 @@ import { blogPosts, postPath } from "@/data/blog";
 export const dynamic = "force-static";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const lastModified = new Date();
+  // Static routes carry no lastModified: the build time changed on every deploy,
+  // which told search engines every page had changed.
   const routes: { path: string; priority: number }[] = [
     { path: "/", priority: 1 },
     { path: "/menu/", priority: 0.9 },
@@ -18,7 +19,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
   ];
   const pages: MetadataRoute.Sitemap = routes.map(({ path, priority }) => ({
     url: `${restaurant.url}${path}`,
-    lastModified,
     changeFrequency: "monthly",
     priority,
   }));
@@ -27,7 +27,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const blogPages: MetadataRoute.Sitemap = [
     {
       url: `${restaurant.url}/blog/`,
-      lastModified: newestPost ? new Date(newestPost) : lastModified,
+      lastModified: newestPost ? new Date(newestPost) : undefined,
       changeFrequency: "weekly",
       priority: 0.7,
     },
