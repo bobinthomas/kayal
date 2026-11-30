@@ -44,7 +44,7 @@ export function buildRestaurantSchema() {
     currenciesAccepted: "AUD",
     servesCuisine: [...restaurant.cuisine],
     priceRange: restaurant.priceRange,
-    acceptsReservations: "True",
+    acceptsReservations: true,
     address: {
       "@type": "PostalAddress",
       streetAddress: restaurant.address.street,
@@ -59,8 +59,15 @@ export function buildRestaurantSchema() {
       longitude: restaurant.geo.longitude,
     },
     openingHoursSpecification: buildOpeningHours(),
-    sameAs: [restaurant.socials.facebook, restaurant.socials.instagram],
+    sameAs: [
+      restaurant.socials.facebook,
+      restaurant.socials.instagram,
+      ...(restaurant.socials.instagramCatering ? [restaurant.socials.instagramCatering] : []),
+      // TODO(bobin): add the Google Business Profile link here when supplied.
+    ],
     hasMenu: `${restaurant.url}/menu/`,
+    // TODO(bobin): replace with the Google Business Profile share link (maps.app.goo.gl)
+    hasMap: restaurant.maps.placeUrl,
   };
 }
 
