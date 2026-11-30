@@ -23,11 +23,17 @@ export default function MenuPageHero() {
           <div className="menu-hero-text">
             <div className="menu-hero-title-row">
               <p className="menu-hero-side-label">{menuPageCopy.eyebrowLeft}</p>
-              <h1 className="menu-hero-title" aria-label="Menu">
-                <span className="menu-hero-letter">m</span>
-                <span className="menu-hero-letter">e</span>
-                <span className="menu-hero-letter">n</span>
-                <span className="menu-hero-letter">u</span>
+              {/* TODO(bobin): confirm H1 wording */}
+              <h1 className="menu-hero-title" aria-label="Menu: Kerala food in Moorebank">
+                <span className="menu-hero-word" aria-hidden="true">
+                  <span className="menu-hero-letter">m</span>
+                  <span className="menu-hero-letter">e</span>
+                  <span className="menu-hero-letter">n</span>
+                  <span className="menu-hero-letter">u</span>
+                </span>
+                <span className="menu-hero-subtitle" aria-hidden="true">
+                  Kerala food in Moorebank
+                </span>
               </h1>
               <p className="menu-hero-side-label menu-hero-side-label--right">
                 {menuPageCopy.eyebrowRight}
