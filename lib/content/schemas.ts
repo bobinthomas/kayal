@@ -337,7 +337,17 @@ export const BlogPostSchema = z.object({
   body: z.string().min(1).max(20000),
   seoTitle: z.preprocess(emptyToUndefined, z.string().max(70).optional()),
   seoDescription: z.preprocess(emptyToUndefined, z.string().max(160).optional()),
+  // Drafts are kept in the file but never built: no page, sitemap entry or card.
+  // Posts saved before this field existed have no status and stay published.
+  status: z.enum(["draft", "published"]).default("published"),
 });
+
+/** String fields of a post that still contain a "TODO(" note. */
+export function blogPostTodoFields(post: Record<string, unknown>): string[] {
+  return Object.entries(post)
+    .filter(([, value]) => typeof value === "string" && value.includes("TODO("))
+    .map(([key]) => key);
+}
 
 export const BlogFileSchema = z
   .object({
@@ -357,6 +367,15 @@ export const BlogFileSchema = z
         });
       }
       seen.add(post.slug);
+      if (post.status === "published") {
+        for (const field of blogPostTodoFields(post)) {
+          ctx.addIssue({
+            code: "custom",
+            message: "Remove TODO notes before publishing",
+            path: ["posts", idx, field],
+          });
+        }
+      }
     });
   });
 
