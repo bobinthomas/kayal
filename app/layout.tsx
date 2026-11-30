@@ -39,7 +39,7 @@ export const metadata: Metadata = {
     template: "%s · Kayal Foods",
   },
   description:
-    "Kerala's village table, in Sydney. Naadan cooking — chatti choru, kizhi porotta, toddy and game meats — in Moorebank. Dine-in by booking: (02) 9734 9634.",
+    "Kerala home cooking in Moorebank, Sydney: Kizhi Porotta, Duck Curry, Fish Mollie and Maan (Deer) Ularthiyathu. Dine-in by booking: (02) 9734 9634.",
   openGraph: {
     type: "website",
     locale: "en_AU",
@@ -50,7 +50,6 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
   },
-  alternates: { canonical: "/" },
   ...((tracking.googleSiteVerification || tracking.bingSiteVerification) && {
     verification: {
       ...(tracking.googleSiteVerification && { google: tracking.googleSiteVerification }),

@@ -12,7 +12,7 @@ import HfTestimonials from "@/components/home-figma/HfTestimonials";
 import HfNewsletter from "@/components/home-figma/HfNewsletter";
 import PromoPopup from "@/components/PromoPopup";
 
-const TITLE = "Kerala Restaurant Moorebank, Sydney | Kayal Foods";
+const TITLE = "Kerala Restaurant Sydney | Kayal Foods, Moorebank";
 const DESCRIPTION =
   "Authentic Kerala food in Moorebank, minutes from Liverpool. Chatti choru, kizhi porotta and naadan specials. Dine-in by booking — call (02) 9734 9634.";
 
