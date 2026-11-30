@@ -7,7 +7,12 @@
     "directory": "./out",
     "binding": "ASSETS"
   },
-  "workers_dev": true,
+  "workers_dev": false,
+  // preview_urls is set explicitly. Otherwise, with workers_dev false, Wrangler (4.44+) defaults it to off,
+  // which would turn off Workers Builds branch preview URLs.
+  // TODO(bobin): confirm nothing still uses kayal.bobinthomas.workers.dev
+  // TODO(bobin): decide whether branch preview hosts (*.kayal.bobinthomas.workers.dev) should stay public (preview_urls true) or be off (false)
+  "preview_urls": true,
   "routes": [
     { "pattern": "kayal.com.au", "custom_domain": true },
     { "pattern": "www.kayal.com.au", "custom_domain": true }
