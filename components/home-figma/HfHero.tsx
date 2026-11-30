@@ -50,9 +50,9 @@ export default function HfHero() {
           aria-label={`${i + 1} of ${count}`}
         >
           {slide.theme === "dark" ? (
-            <DarkSlide slide={slide} />
+            <DarkSlide slide={slide} heading={i === 0} />
           ) : (
-            <LightSlide slide={slide} />
+            <LightSlide slide={slide} heading={i === 0} />
           )}
         </div>
       ))}
@@ -94,7 +94,13 @@ export default function HfHero() {
   );
 }
 
-function Eyebrow({ color }: { color: string }) {
+/**
+ * The eyebrow line sits in every slide. Only the first slide renders it as the
+ * page's single H1 (heading = true), with the same classes, so the design is
+ * unchanged and the heading is not repeated per slide.
+ */
+function Eyebrow({ color, heading = false }: { color: string; heading?: boolean }) {
+  const className = `text-xs font-bold uppercase tracking-[0.2em] ${color}`;
   return (
     <div className="flex items-center gap-2">
       <div className="flex items-center gap-1 text-hf-amber" aria-hidden="true">
@@ -102,9 +108,12 @@ function Eyebrow({ color }: { color: string }) {
           <Star key={i} className="h-3 w-3 fill-current" />
         ))}
       </div>
-      <p className={`text-xs font-bold uppercase tracking-[0.2em] ${color}`}>
-        Authentic Naadan Cooking · Moorebank
-      </p>
+      {heading ? (
+        // TODO(bobin): confirm H1 wording
+        <h1 className={className}>Kerala Restaurant in Moorebank, Sydney</h1>
+      ) : (
+        <p className={className}>Authentic Naadan Cooking · Moorebank</p>
+      )}
     </div>
   );
 }
@@ -186,7 +195,7 @@ function heroSlideAlt(slide: (typeof hfHeroSlides)[number]): string {
   return "Kayal Foods, Moorebank";
 }
 
-function DarkSlide({ slide }: { slide: (typeof hfHeroSlides)[number] }) {
+function DarkSlide({ slide, heading = false }: { slide: (typeof hfHeroSlides)[number]; heading?: boolean }) {
   const { heroWord, image } = slide;
   return (
     <div className="relative flex h-full items-center pb-16 pt-28 lg:pb-16 lg:pt-24">
@@ -199,7 +208,7 @@ function DarkSlide({ slide }: { slide: (typeof hfHeroSlides)[number] }) {
 
       <div className="relative mx-auto flex w-full max-w-[1280px] px-6 sm:px-10 lg:px-16">
         <div className="flex w-full max-w-[560px] flex-col gap-5">
-          <Eyebrow color="text-hf-amber" />
+          <Eyebrow color="text-hf-amber" heading={heading} />
           <HeroHeadline heroWord={heroWord} dark />
           <p className="max-w-md text-base leading-relaxed text-white/80">
             {slide.kind === "dish" ? (
@@ -217,13 +226,13 @@ function DarkSlide({ slide }: { slide: (typeof hfHeroSlides)[number] }) {
   );
 }
 
-function LightSlide({ slide }: { slide: (typeof hfHeroSlides)[number] }) {
+function LightSlide({ slide, heading = false }: { slide: (typeof hfHeroSlides)[number]; heading?: boolean }) {
   const { heroWord, image: dishImage } = slide;
   return (
     <div className="flex h-full items-center bg-white pb-16 pt-28 lg:pb-16 lg:pt-24">
       <div className="mx-auto flex w-full max-w-[1280px] flex-col-reverse items-center gap-8 px-6 sm:px-10 lg:flex-row lg:items-center lg:justify-between lg:px-16">
         <div className="flex w-full max-w-[560px] flex-col gap-5">
-          <Eyebrow color="text-hf-amber" />
+          <Eyebrow color="text-hf-amber" heading={heading} />
           <HeroHeadline heroWord={heroWord} dark={false} />
           <p className="max-w-md text-base leading-relaxed text-hf-body">
             {slide.kind === "dish" ? (
