@@ -39,6 +39,8 @@ interface Body extends ItemFields {
   popular?: boolean;
   blurb?: string;
   section?: string;
+  /** Create/update: save even when an item with the same name and pack size exists. */
+  allowDuplicate?: boolean;
   rows?: ImportRow[];
   /** "pos" = POS stock export (price/stock only for known SKUs); default template. */
   format?: string;
@@ -50,6 +52,7 @@ type ImportRow = Record<string, string | undefined>;
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 const MAX_IMPORT_ROWS = 1000;
+const SECTION_NAME: Record<Section, string> = { menu: "the restaurant menu", grocery: "Groceries", specials: "Weekend specials" };
 
 // Site-relative path ("/images/...") or an https URL; anything else (e.g.
 // "javascript:") is refused. Empty string clears the image.
@@ -60,6 +63,42 @@ function cleanImageUrl(v: unknown): string | null | false {
 }
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+/** Names: trimmed, inner runs of spaces collapsed ("Frozen  Foods" = "Frozen Foods"). */
+const cleanName = (v: unknown, max: number) => text(v, max).replace(/\s+/g, " ");
+
+/** A category of this section already using the name (case-insensitive), other than `exceptId`. */
+async function categoryNameTaken(db: D1Database, section: Section, name: string, exceptId = "") {
+  return db
+    .prepare(`SELECT id, name FROM categories WHERE section = ? AND lower(trim(name)) = lower(?) AND id != ?`)
+    .bind(section, name, exceptId)
+    .first<{ id: string; name: string }>();
+}
+
+/**
+ * An item in the same section with the same name and pack size (case-insensitive),
+ * other than `exceptId`. Same name with a different pack size is a different product.
+ */
+async function itemDuplicate(db: D1Database, categoryId: string, name: string, unit: string | null, exceptId = "") {
+  return db
+    .prepare(
+      `SELECT m.id, m.name, m.unit, c.name AS category
+       FROM menu_items m JOIN categories c ON c.id = m.category_id
+       WHERE c.section = (SELECT section FROM categories WHERE id = ?)
+         AND lower(trim(m.name)) = lower(?) AND lower(COALESCE(trim(m.unit), '')) = lower(?) AND m.id != ?`,
+    )
+    .bind(categoryId, name, unit ?? "", exceptId)
+    .first<{ id: string; name: string; unit: string | null; category: string }>();
+}
+
+const duplicateResponse = (d: { name: string; unit: string | null; category: string }) =>
+  json(
+    {
+      ok: false,
+      duplicate: d,
+      error: `"${d.name}${d.unit ? ` (${d.unit})` : ""}" is already in ${d.category}.`,
+    },
+    409,
+  );
 const validPrice = (c: unknown): c is number => typeof c === "number" && Number.isFinite(c) && c >= 0 && c <= 500000;
 
 /** ["sat","sun"] -> "sat,sun" in week order; empty -> null (any day); false if invalid. */
@@ -93,7 +132,7 @@ const slug = (s: string) =>
 async function itemColumns(db: D1Database, b: ItemFields, creating: boolean): Promise<Record<string, unknown> | string> {
   const cols: Record<string, unknown> = {};
   if (creating || b.name !== undefined) {
-    const name = text(b.name, 120);
+    const name = cleanName(b.name, 120);
     if (!name) return "Name is required.";
     cols.name = name;
   }
@@ -163,6 +202,10 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     // Excluding sku when blank keeps the uniqueness check meaningful.
     const cols = await itemColumns(db, { ...b, sku: b.sku || undefined }, true);
     if (typeof cols === "string") return json({ ok: false, error: cols }, 400);
+    if (!b.allowDuplicate) {
+      const dup = await itemDuplicate(db, cols.category_id as string, cols.name as string, (cols.unit as string | null | undefined) ?? null);
+      if (dup) return duplicateResponse(dup);
+    }
     const id = `custom-${crypto.randomUUID().slice(0, 8)}`;
     const names = Object.keys(cols);
     await db
@@ -176,10 +219,15 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   if (b.action === "category-create" || b.action === "category-update") {
-    const name = text(b.name, 80);
+    const name = cleanName(b.name, 80);
     const section = (b.section ?? "menu") as Section;
     if (!name) return json({ ok: false, error: "Category name is required." }, 400);
     if (!SECTIONS.includes(section)) return json({ ok: false, error: "Unknown section." }, 400);
+    // One category per name in a section ("Frozen" and "frozen " are the same).
+    const taken = await categoryNameTaken(db, section, name, b.action === "category-update" ? (b.id ?? "") : "");
+    if (taken) {
+      return json({ ok: false, existingId: taken.id, error: `There is already a category called "${taken.name}" in ${SECTION_NAME[section]}.` }, 409);
+    }
     const blurb = text(b.blurb, 200) || null;
     if (b.action === "category-create") {
       const id = `${slug(name) || "category"}-${crypto.randomUUID().slice(0, 4)}`;
@@ -203,9 +251,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   if (!b.id) return json({ ok: false, error: "Missing item id." }, 400);
   const exists = await db
-    .prepare(`SELECT id, sku, price_cents, listed FROM menu_items WHERE id = ?`)
+    .prepare(`SELECT id, sku, price_cents, listed, name, unit, category_id FROM menu_items WHERE id = ?`)
     .bind(b.id)
-    .first<{ id: string; sku: string | null; price_cents: number; listed: number }>();
+    .first<{ id: string; sku: string | null; price_cents: number; listed: number; name: string; unit: string | null; category_id: string }>();
   if (!exists) return json({ ok: false, error: "Item not found." }, 404);
 
   switch (b.action) {
@@ -241,6 +289,16 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       const sku = b.sku !== undefined && text(b.sku, 60).toLowerCase() === (exists.sku ?? "").toLowerCase() ? undefined : b.sku;
       const cols = await itemColumns(db, { ...b, sku }, false);
       if (typeof cols === "string") return json({ ok: false, error: cols }, 400);
+      if (!b.allowDuplicate && (cols.name !== undefined || cols.unit !== undefined || cols.category_id !== undefined)) {
+        const dup = await itemDuplicate(
+          db,
+          (cols.category_id as string | undefined) ?? exists.category_id,
+          (cols.name as string | undefined) ?? exists.name,
+          cols.unit !== undefined ? (cols.unit as string | null) : exists.unit,
+          b.id,
+        );
+        if (dup) return duplicateResponse(dup);
+      }
       // Imported without a price, it waited hidden; giving it one shows it.
       if (typeof cols.price_cents === "number" && cols.price_cents > 0 && exists.price_cents === 0 && !exists.listed) cols.listed = 1;
       const names = Object.keys(cols);
@@ -288,7 +346,8 @@ async function importGroceries(db: D1Database, rows: ImportRow[] | undefined, fo
     db.prepare(`SELECT id, name, section FROM categories`).all<{ id: string; name: string; section: Section }>(),
     db.prepare(`SELECT id, sku FROM menu_items WHERE sku IS NOT NULL`).all<{ id: string; sku: string }>(),
   ]);
-  const groceryCats = new Map(cats.results.filter((c) => c.section === "grocery").map((c) => [c.name.toLowerCase(), c.id]));
+  // Keyed like cleanName + lower case, so "Frozen  foods " finds "Frozen Foods".
+  const groceryCats = new Map(cats.results.filter((c) => c.section === "grocery").map((c) => [cleanName(c.name, 80).toLowerCase(), c.id]));
   const idBySku = new Map(existing.results.map((r) => [r.sku.toLowerCase(), r.id]));
 
   const errors: { row: number; error: string }[] = [];
@@ -323,8 +382,8 @@ async function importGroceries(db: D1Database, rows: ImportRow[] | undefined, fo
   rows.forEach((r, i) => {
     const line = i + 2; // spreadsheet row number (row 1 is the header)
     const sku = text(r.sku, 60);
-    const name = text(r.name, 120);
-    const category = text(r.category, 80);
+    const name = cleanName(r.name, 120);
+    const category = cleanName(r.category, 80);
     const priceText = String(r.price ?? "").replace(/[$,\s]/g, "");
     const price = priceText ? Math.round(parseFloat(priceText) * 100) : null;
     if (!sku) return errors.push({ row: line, error: "Missing SKU." });

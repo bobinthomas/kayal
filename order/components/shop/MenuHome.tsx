@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { categorySlug, money, type MenuData, type MenuItem, type Section } from "@/lib/api";
+import { categorySlug, money, smallImage, type MenuData, type MenuItem, type Section } from "@/lib/api";
 import type { Location } from "@/lib/totals";
 import {
   categoryIcon,
@@ -495,7 +495,7 @@ function SpecialsStrip({
             >
               <div className="relative h-36 w-full overflow-hidden bg-k-tint">
                 {i.image_url ? (
-                  <Image src={i.image_url} alt={i.name} fill sizes="270px" className="object-cover" />
+                  <Image src={smallImage(i.image_url)} alt={i.name} fill sizes="270px" className="object-cover" />
                 ) : (
                   <span aria-hidden="true" className="absolute inset-0 grid place-items-center pb-6 text-5xl">
                     {categoryEmoji(i.category_id)}
@@ -619,7 +619,7 @@ function DishRow({ item, qty, change }: { item: MenuItem; qty: number; change: (
       <div className="relative size-24 shrink-0">
         <div className="relative size-full overflow-hidden rounded-xl bg-k-tint">
           {item.image_url ? (
-            <Image src={item.image_url} alt={item.name} fill sizes="96px" className="object-cover" />
+            <Image src={smallImage(item.image_url)} alt={item.name} fill sizes="96px" className="object-cover" />
           ) : (
             <span aria-hidden="true" className="grid size-full place-items-center pb-3 text-4xl">
               {categoryEmoji(item.category_id)}
@@ -665,7 +665,7 @@ function GroceryCard({ item, qty, change }: { item: MenuItem; qty: number; chang
     <li className={`flex min-w-0 flex-col rounded-xl border border-k-outline/20 bg-white p-2 ${item.sold_out ? "opacity-60" : ""}`}>
       <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-k-tint">
         {item.image_url ? (
-          <Image src={item.image_url} alt={item.name} fill sizes="(min-width: 768px) 25vw, 50vw" className="object-cover" />
+          <Image src={smallImage(item.image_url)} alt={item.name} fill sizes="(min-width: 768px) 25vw, 50vw" className="object-cover" />
         ) : (
           <span aria-hidden="true" className="grid size-full place-items-center text-4xl">
             {categoryEmoji(item.category_id)}

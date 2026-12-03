@@ -154,11 +154,24 @@ export function money(cents: number): string {
   return `AU$${(cents / 100).toFixed(2)}`;
 }
 
-type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+/** An item already using this name + pack size (admin create/update). */
+export type DuplicateItem = { name: string; unit: string | null; category: string };
+
+type Failure = {
+  ok: false;
+  error: string;
+  /** Set when an item with the same name and pack size exists; resend with allowDuplicate to save anyway. */
+  duplicate?: DuplicateItem;
+  /** Set when a category with that name already exists in the section. */
+  existingId?: string;
+};
+export type Result<T> = ({ ok: true } & T) | Failure;
 
 async function parse<T>(res: Response): Promise<Result<T>> {
-  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-  if (!res.ok || !data.ok) return { ok: false, error: data.error || `HTTP ${res.status}` };
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; duplicate?: DuplicateItem; existingId?: string };
+  if (!res.ok || !data.ok) {
+    return { ok: false, error: data.error || `HTTP ${res.status}`, duplicate: data.duplicate, existingId: data.existingId };
+  }
   return data as Result<T>;
 }
 
@@ -332,6 +345,8 @@ export type ItemInput = {
   pickupOnly?: boolean;
   availableDays?: string[];
   cutoff?: string;
+  /** Save even though an item with the same name and pack size exists. */
+  allowDuplicate?: boolean;
 };
 
 export type ImportSummary = {
@@ -368,7 +383,7 @@ export const categoryAction = (body: {
   name: string;
   blurb?: string;
   section: Section;
-}) => adminPost("/api/admin-menu", body);
+}) => adminPost("/api/admin-menu", body) as Promise<Result<{ id?: string }>>;
 
 export const importGroceries = (rows: Record<string, string>[], format: "pos" | "template", dryRun: boolean) =>
   adminPost("/api/admin-menu", { action: "import", rows, format, dryRun }) as Promise<Result<ImportSummary>>;
@@ -420,30 +435,57 @@ export async function openReceipt(proofId: string): Promise<boolean> {
   return true;
 }
 
-// Shrinks a photo in the browser (max 1200px, WebP) so phone photos of
-// several MB upload quickly, then stores it via /api/admin-upload-image.
-async function shrinkImage(file: File, maxSide = 1200): Promise<Blob> {
-  const bitmap = await createImageBitmap(file);
+// Phone photos are several MB; they're shrunk in the browser before upload.
+// Two copies: the full photo (max 1200px) and a small one (max 480px) for
+// product grids and lists, so a 400-item grocery page stays light on phones.
+const FULL_SIDE = 1200;
+const SMALL_SIDE = 480;
+
+function encode(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob | null> {
+  return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+}
+
+async function resize(bitmap: ImageBitmap, maxSide: number): Promise<Blob> {
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't process photo."))), "image/webp", 0.82),
-  );
+  // Safari can't encode WebP and quietly hands back a PNG — several MB for a
+  // photo — so anything that isn't WebP is re-encoded as JPEG.
+  const webp = await encode(canvas, "image/webp", 0.82);
+  if (webp && webp.type === "image/webp") return webp;
+  const jpeg = await encode(canvas, "image/jpeg", 0.85);
+  if (!jpeg) throw new Error("Couldn't process photo.");
+  return jpeg;
 }
 
 export async function uploadMenuImage(file: File): Promise<Result<{ url: string }>> {
-  if (!file.type.startsWith("image/")) return { ok: false, error: "Choose a photo (JPG, PNG or WebP)." };
-  let blob: Blob;
+  // Some phone cameras hand over an empty type; let the decoder decide.
+  if (file.type && !file.type.startsWith("image/")) return { ok: false, error: "Choose a photo (JPG, PNG or WebP)." };
+  let full: Blob;
+  let small: Blob;
   try {
-    blob = await shrinkImage(file);
+    // Turn the photo upright using its camera orientation.
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    full = await resize(bitmap, FULL_SIDE);
+    small = await resize(bitmap, SMALL_SIDE);
+    bitmap.close();
   } catch {
     return { ok: false, error: "Couldn't read that photo — try a JPG or PNG." };
   }
+  const ext = (b: Blob) => (b.type === "image/webp" ? "webp" : "jpg");
   const form = new FormData();
-  form.append("file", blob, "photo.webp");
+  form.append("file", full, `photo.${ext(full)}`);
+  form.append("small", small, `small.${ext(small)}`);
   return parse(await fetch("/api/admin-upload-image", { method: "POST", headers: adminHeaders(), body: form }));
+}
+
+/**
+ * The small copy of an uploaded photo, for thumbnails and product grids.
+ * Photos uploaded before small copies existed fall back to the full photo
+ * on the server, so this is safe for every /api/menu-image/ URL.
+ */
+export function smallImage(url: string): string {
+  return url.startsWith("/api/menu-image/") ? `${url}?size=small` : url;
 }

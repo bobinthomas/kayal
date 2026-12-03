@@ -13,7 +13,9 @@ import {
   SECTION_PATH,
   type AdminCategory,
   type AdminMenuItem,
+  type DuplicateItem,
   type ImportSummary,
+  type Result,
   type ItemInput,
   type Section,
 } from "@/lib/api";
@@ -33,6 +35,8 @@ export default function MenuManager() {
   const [section, setSection] = useState<Section>("menu");
   const [pick, setPick] = useState("");
   const [query, setQuery] = useState("");
+  const [catFilter, setCatFilter] = useState("");
+  const [noPhoto, setNoPhoto] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -55,18 +59,63 @@ export default function MenuManager() {
     return r.ok;
   };
 
+  // Item saves report their own errors (and duplicate warnings) inside the form.
+  const save: Save = async (p) => {
+    const r = await p;
+    if (r.ok) {
+      setMsg(null);
+      await load();
+    }
+    return r;
+  };
+
+  const createCategory: CreateCategory = async (name) => {
+    const r = await categoryAction({ action: "category-create", name, section });
+    if (r.ok && r.id) {
+      await load();
+      return { id: r.id };
+    }
+    if (!r.ok && r.existingId) return { id: r.existingId, note: `${r.error} It's selected.` };
+    return { error: r.ok ? "Couldn't add the category." : r.error };
+  };
+
   const sectionCats = cats.filter((c) => c.section === section);
   const inSection = items.filter((i) => i.section === section);
   const q = query.trim().toLowerCase();
-  const matches = (i: AdminMenuItem) => !q || i.name.toLowerCase().includes(q) || (i.sku ?? "").toLowerCase().includes(q);
+  const matches = (i: AdminMenuItem) =>
+    (!q || i.name.toLowerCase().includes(q) || (i.sku ?? "").toLowerCase().includes(q)) &&
+    (!catFilter || i.category_id === catFilter) &&
+    (!noPhoto || !i.image_url);
   const listed = inSection.filter((i) => i.listed && matches(i));
   // Catalog dishes come from the main site and are picked below; items added
   // here that are hidden get their own list so they can be shown again.
   const catalogHidden = inSection.filter((i) => !i.listed && !i.id.startsWith("custom-"));
   const ownHidden = inSection.filter((i) => !i.listed && i.id.startsWith("custom-") && matches(i));
   const picked = items.find((i) => i.id === pick);
-  const missingPhotos = listed.filter((i) => !i.image_url).length;
+  const missingPhotos = inSection.filter((i) => i.listed && !i.image_url).length;
   const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? "";
+
+  // Groceries are added one by one from a phone in the aisle, so there the
+  // form comes first and starts open.
+  const addForm = (
+  <details key={section} open={section === "grocery"} className="rounded-2xl border border-leaf/15 bg-white p-4">
+    <summary className="cursor-pointer font-semibold text-leaf">
+      {section === "grocery" ? "Add a grocery item" : section === "specials" ? "Add a special" : "Add a dish"}
+    </summary>
+    {sectionCats.length === 0 ? (
+      <p className="mt-3 text-ink/60">Add a category for this section first (above).</p>
+    ) : (
+      <ItemForm
+        key={section}
+        section={section}
+        cats={sectionCats}
+        submitLabel="Add"
+        onCreateCategory={createCategory}
+        onSubmit={(v) => save(menuAction({ action: "create", ...v }))}
+      />
+    )}
+  </details>
+  );
 
   return (
     <div className="mt-6 space-y-8 pb-12 text-sm">
@@ -80,6 +129,8 @@ export default function MenuManager() {
               setSection(s);
               setPick("");
               setQuery("");
+              setCatFilter("");
+              setNoPhoto(false);
             }}
             className={`rounded-full px-4 py-2 font-semibold ${section === s ? "bg-leaf text-cream" : "border border-leaf/25 text-leaf"}`}
           >
@@ -94,6 +145,8 @@ export default function MenuManager() {
       </p>
 
       {msg && <p className="font-medium text-chilli">{msg}</p>}
+
+      {section === "grocery" && addForm}
 
       <Categories section={section} cats={sectionCats} items={items} onChange={async (p) => {
         const r = await p;
@@ -147,29 +200,34 @@ export default function MenuManager() {
 
       {section === "grocery" && <GrocerySpreadsheet items={inSection} catName={catName} onImported={load} />}
 
-      <details className="rounded-2xl border border-leaf/15 bg-white p-4">
-        <summary className="cursor-pointer font-semibold text-leaf">
-          {section === "grocery" ? "Add a grocery item" : section === "specials" ? "Add a special" : "Add a dish"}
-        </summary>
-        {sectionCats.length === 0 ? (
-          <p className="mt-3 text-ink/60">Add a category for this section first (above).</p>
-        ) : (
-          <ItemForm key={section} section={section} cats={sectionCats} submitLabel="Add" onSubmit={(v) => act(menuAction({ action: "create", ...v }))} />
-        )}
-      </details>
+      {section !== "grocery" && addForm}
 
       <section>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold text-leaf">
             Shown on the {SECTION_LABEL[section].toLowerCase()} ({listed.length})
           </h2>
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={section === "grocery" ? "Search name or SKU" : "Search"}
-            className="w-56 rounded-full border border-leaf/25 bg-white px-4 py-1.5"
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={section === "grocery" ? "Search name or SKU" : "Search"}
+              className="w-56 rounded-full border border-leaf/25 bg-white px-4 py-1.5"
+            />
+            <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)} className="rounded-full border border-leaf/25 bg-white px-3 py-1.5" aria-label="Filter by category">
+              <option value="">All categories</option>
+              {sectionCats.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={noPhoto} onChange={(e) => setNoPhoto(e.target.checked)} />
+              No photo only
+            </label>
+          </div>
         </div>
         {missingPhotos > 0 && (
           <p className="mt-1 text-ink/60">
@@ -187,7 +245,7 @@ export default function MenuManager() {
               </h3>
               <ul className="divide-y divide-leaf/10 rounded-2xl border border-leaf/15 bg-white">
                 {group.map((i) => (
-                  <ItemRow key={i.id} item={i} cats={sectionCats} act={act} />
+                  <ItemRow key={i.id} item={i} cats={sectionCats} act={act} save={save} createCategory={createCategory} />
                 ))}
               </ul>
             </div>
@@ -201,7 +259,7 @@ export default function MenuManager() {
           <p className="mt-1 text-ink/60">Added here but not shown to customers.</p>
           <ul className="mt-3 divide-y divide-leaf/10 rounded-2xl border border-leaf/15 bg-white">
             {ownHidden.map((i) => (
-              <ItemRow key={i.id} item={i} cats={sectionCats} act={act} />
+              <ItemRow key={i.id} item={i} cats={sectionCats} act={act} save={save} createCategory={createCategory} />
             ))}
           </ul>
         </section>
@@ -312,23 +370,41 @@ function CategoryEdit({
   );
 }
 
-/** Add / edit form; shows the grocery or specials fields for that section. */
+type SaveResult = Result<object>;
+type Save = (p: Promise<SaveResult>) => Promise<SaveResult>;
+/** Creates a category in the current section; an existing one with that name is reused. */
+type CreateCategory = (name: string) => Promise<{ id: string; note?: string } | { error: string }>;
+
+const NEW_CATEGORY = "__new__";
+
+/**
+ * Add / edit form; shows the grocery or specials fields for that section.
+ * Built for adding stock from a phone in the aisle: photo first, the category
+ * stays selected between adds, and a new category can be made without
+ * leaving the form. Warns before moving an item to another category and
+ * before adding a second item with the same name and pack size.
+ */
 function ItemForm({
   section,
   cats,
   item,
   submitLabel,
   onSubmit,
+  onCreateCategory,
   onCancel,
 }: {
   section: Section;
   cats: AdminCategory[];
   item?: AdminMenuItem;
   submitLabel: string;
-  onSubmit: (v: ItemInput) => Promise<boolean>;
+  onSubmit: (v: ItemInput) => Promise<SaveResult>;
+  onCreateCategory: CreateCategory;
   onCancel?: () => void;
 }) {
+  const formRef = useRef<HTMLFormElement>(null);
   const [categoryId, setCategoryId] = useState(item?.category_id ?? cats[0]?.id ?? "");
+  const [newCat, setNewCat] = useState<string | null>(null);
+  const [catNote, setCatNote] = useState<string | null>(null);
   const [name, setName] = useState(item?.name ?? "");
   const [desc, setDesc] = useState(item?.description ?? "");
   const [price, setPrice] = useState(item ? (item.price_cents / 100).toFixed(2) : "");
@@ -343,12 +419,37 @@ function ItemForm({
   const [cutDay, setCutDay] = useState(item?.cutoff?.split(" ")[0] ?? "");
   const [cutTime, setCutTime] = useState(item?.cutoff?.split(" ")[1] ?? "18:00");
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  /** Editing: the category was changed and the admin hasn't confirmed the move yet. */
+  const [confirmMove, setConfirmMove] = useState(false);
+  /** The server found an item with the same name and pack size. */
+  const [dup, setDup] = useState<DuplicateItem | null>(null);
+  const [added, setAdded] = useState<string | null>(null);
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  const catLabel = (id: string) => cats.find((c) => c.id === id)?.name ?? "another category";
+  const moving = !!item && categoryId !== item.category_id;
+
+  async function addCategory() {
+    const n = (newCat ?? "").trim();
+    if (!n) return;
+    setBusy(true);
+    const r = await onCreateCategory(n);
+    setBusy(false);
+    if ("error" in r) return setCatNote(r.error);
+    setCategoryId(r.id);
+    setNewCat(null);
+    setCatNote(r.note ?? null);
+  }
+
+  async function save(opts: { moveConfirmed?: boolean; allowDuplicate?: boolean } = {}) {
+    if (newCat !== null) return setError("Finish adding the new category first (or cancel it).");
     const priceCents = Math.round(parseFloat(price) * 100);
     if (!Number.isFinite(priceCents)) return setError("Enter the price as a number, e.g. 12.50.");
     setError(null);
+    if (moving && !opts.moveConfirmed) {
+      setConfirmMove(true);
+      return;
+    }
     // Keep tags this form doesn't manage (e.g. popular, signature).
     const otherTags = (item?.tags ?? []).filter((t) => t !== "veg" && t !== "spicy");
     const v: ItemInput = {
@@ -361,8 +462,21 @@ function ItemForm({
     };
     if (section === "grocery") Object.assign(v, { sku, unit, weightAdjusted: weighed });
     if (section === "specials") Object.assign(v, { pickupOnly, availableDays: days, cutoff: cutDay ? `${cutDay} ${cutTime}` : "" });
-    const ok = await onSubmit(v);
-    if (ok && !item) {
+    if (opts.allowDuplicate) v.allowDuplicate = true;
+    setBusy(true);
+    const r = await onSubmit(v);
+    setBusy(false);
+    if (!r.ok) {
+      if (r.duplicate) setDup(r.duplicate);
+      else setError(r.error);
+      return;
+    }
+    setDup(null);
+    setConfirmMove(false);
+    setCatNote(null);
+    if (!item) {
+      // Ready for the next product on the shelf: same category, empty fields.
+      setAdded(`${name.trim()}${unit.trim() ? ` (${unit.trim()})` : ""}`);
       setName("");
       setDesc("");
       setPrice("");
@@ -372,30 +486,118 @@ function ItemForm({
       setSku("");
       setUnit("");
       setWeighed(false);
+      formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }
 
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    void save();
+  }
+
+  // Any edit after a warning or "added" note makes it stale.
+  const touched = () => {
+    setDup(null);
+    setAdded(null);
+  };
+
   return (
-    <form onSubmit={submit} className="mt-3 space-y-3">
+    <form ref={formRef} onSubmit={submit} onChange={touched} className="mt-3 scroll-mt-4 space-y-3">
+      {added && (
+        <p role="status" className="rounded-xl bg-leaf/10 px-3 py-2 font-medium text-leaf">
+          ✓ Added {added}. Next item — still in {catLabel(categoryId)}.
+        </p>
+      )}
       <PhotoPicker url={image} hint="Photo (optional)" onChange={(url) => setImage(url)} />
-      <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={input} aria-label="Category">
-        {cats.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-          </option>
-        ))}
-      </select>
+
+      {newCat === null ? (
+        <select
+          value={categoryId}
+          onChange={(e) => {
+            setCatNote(null);
+            if (e.target.value === NEW_CATEGORY) setNewCat("");
+            else {
+              setCategoryId(e.target.value);
+              setConfirmMove(false);
+            }
+          }}
+          className={input}
+          aria-label="Category"
+        >
+          {cats.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+          <option value={NEW_CATEGORY}>+ New category…</option>
+        </select>
+      ) : (
+        <div className="flex flex-wrap gap-2 rounded-xl bg-cream p-2">
+          <input
+            autoFocus
+            placeholder="New category name, e.g. Frozen"
+            value={newCat}
+            onChange={(e) => setNewCat(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void addCategory();
+              }
+            }}
+            className={`${input} flex-1`}
+          />
+          <button type="button" disabled={busy || !newCat.trim()} onClick={addCategory} className="rounded-full bg-leaf px-4 py-2 font-semibold text-cream disabled:opacity-50">
+            Add category
+          </button>
+          <button
+            type="button"
+            className="rounded-full border px-4 py-2"
+            onClick={() => {
+              setNewCat(null);
+              setCatNote(null);
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      {catNote && <p className="text-ink/70">{catNote}</p>}
+
+      {confirmMove && moving && (
+        <div role="alert" className="space-y-2 rounded-xl border border-chilli/40 bg-chilli/5 p-3">
+          <p>
+            <strong>{item.name}</strong> is in <strong>{catLabel(item.category_id)}</strong>. Saving moves it to{" "}
+            <strong>{catLabel(categoryId)}</strong> — it will no longer show under {catLabel(item.category_id)}.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={() => save({ moveConfirmed: true })} className="rounded-full bg-chilli px-4 py-1.5 font-semibold text-white">
+              Yes, move it
+            </button>
+            <button
+              type="button"
+              className="rounded-full border px-4 py-1.5"
+              onClick={() => {
+                setCategoryId(item.category_id);
+                setConfirmMove(false);
+              }}
+            >
+              Keep in {catLabel(item.category_id)}
+            </button>
+          </div>
+        </div>
+      )}
+
       <input required placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} className={input} />
-      <input placeholder="Description (optional)" value={desc} onChange={(e) => setDesc(e.target.value)} className={input} />
       <div className="flex flex-wrap gap-2">
         <input required placeholder="Price e.g. 12.50" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} className={`${input} sm:w-40`} />
         {section === "grocery" && (
-          <>
-            <input placeholder="Pack size e.g. 1 kg" value={unit} onChange={(e) => setUnit(e.target.value)} className={`${input} sm:w-40`} />
-            <input placeholder="SKU (optional)" value={sku} onChange={(e) => setSku(e.target.value)} className={`${input} sm:w-40`} />
-          </>
+          <input placeholder="Pack size e.g. 1 kg" value={unit} onChange={(e) => setUnit(e.target.value)} className={`${input} sm:w-40`} />
         )}
       </div>
+      <input placeholder="Description (optional)" value={desc} onChange={(e) => setDesc(e.target.value)} className={input} />
+      {section === "grocery" && (
+        <input placeholder="SKU / barcode (optional)" value={sku} onChange={(e) => setSku(e.target.value)} className={`${input} sm:w-60`} />
+      )}
 
       {section === "grocery" && (
         <label className="flex items-center gap-2">
@@ -449,10 +651,30 @@ function ItemForm({
           </label>
         </div>
       )}
+
+      {dup && (
+        <div role="alert" className="space-y-2 rounded-xl border border-chilli/40 bg-chilli/5 p-3">
+          <p>
+            <strong>
+              {dup.name}
+              {dup.unit ? ` (${dup.unit})` : ""}
+            </strong>{" "}
+            is already in <strong>{dup.category}</strong>. Is this a different product?
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={() => save({ moveConfirmed: true, allowDuplicate: true })} className="rounded-full bg-chilli px-4 py-1.5 font-semibold text-white">
+              {item ? "Save anyway" : "Add anyway"}
+            </button>
+            <button type="button" className="rounded-full border px-4 py-1.5" onClick={() => setDup(null)}>
+              Go back and change it
+            </button>
+          </div>
+        </div>
+      )}
       {error && <p className="font-medium text-chilli">{error}</p>}
       <div className="flex gap-2">
-        <button type="submit" className="rounded-full bg-leaf px-6 py-2 font-semibold text-cream">
-          {submitLabel}
+        <button type="submit" disabled={busy} className="rounded-full bg-leaf px-8 py-2.5 font-semibold text-cream disabled:opacity-60">
+          {busy ? "Saving…" : submitLabel}
         </button>
         {onCancel && (
           <button type="button" className="rounded-full border px-6 py-2" onClick={onCancel}>
@@ -464,7 +686,19 @@ function ItemForm({
   );
 }
 
-function ItemRow({ item, cats, act }: { item: AdminMenuItem; cats: AdminCategory[]; act: Act }) {
+function ItemRow({
+  item,
+  cats,
+  act,
+  save,
+  createCategory,
+}: {
+  item: AdminMenuItem;
+  cats: AdminCategory[];
+  act: Act;
+  save: Save;
+  createCategory: CreateCategory;
+}) {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const own = item.id.startsWith("custom-");
@@ -478,10 +712,11 @@ function ItemRow({ item, cats, act }: { item: AdminMenuItem; cats: AdminCategory
           item={item}
           submitLabel="Save"
           onCancel={() => setEditing(false)}
+          onCreateCategory={createCategory}
           onSubmit={async (v) => {
-            const ok = await act(menuAction({ action: "update", id: item.id, ...v }));
-            if (ok) setEditing(false);
-            return ok;
+            const r = await save(menuAction({ action: "update", id: item.id, ...v }));
+            if (r.ok) setEditing(false);
+            return r;
           }}
         />
       </li>

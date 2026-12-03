@@ -3,7 +3,7 @@
  * first, so files arriving here are small. Stored in the RECEIPTS R2 bucket
  * under the "menu-images/" prefix (receipts stay private — only that prefix is
  * ever served publicly, by menu-image/[name].ts).
- *   POST multipart { file } -> { ok, url }
+ *   POST multipart { file, small? } -> { ok, url }
  */
 import { checkAdminAuth, type AdminEnv } from "./_auth";
 import { json } from "./_util";
@@ -38,7 +38,18 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const kind = sniff(new Uint8Array(await file.slice(0, 12).arrayBuffer()));
   if (!kind) return json({ ok: false, error: "Use a JPG, PNG or WebP photo." }, 400);
 
+  // Optional small copy (max 480px) for grids and thumbnails; served at
+  // /api/menu-image/<name>?size=small. Skipped quietly if it isn't valid.
+  const small = form.get("small");
+  let smallKind: { type: string } | null = null;
+  if (small instanceof File && small.size > 0 && small.size <= MAX_BYTES) {
+    smallKind = sniff(new Uint8Array(await small.slice(0, 12).arrayBuffer()));
+  }
+
   const name = `${crypto.randomUUID()}.${kind.ext}`;
   await env.RECEIPTS.put(`menu-images/${name}`, file, { httpMetadata: { contentType: kind.type } });
+  if (smallKind && small instanceof File) {
+    await env.RECEIPTS.put(`menu-images/small/${name}`, small, { httpMetadata: { contentType: smallKind.type } });
+  }
   return json({ ok: true, url: `/api/menu-image/${name}` });
 };

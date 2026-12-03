@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import type { ReactNode } from "react";
+import { smallImage } from "@/lib/api";
 
 // Emoji stand-ins for category art (keyed by category id from the seed;
 // admin-created categories fall back to the plate).
@@ -50,7 +51,7 @@ export function Thumb({
   return (
     <div className="relative shrink-0 overflow-hidden rounded-2xl bg-brand-soft" style={{ width: size, height: size }}>
       {src ? (
-        <Image src={src} alt={alt} fill sizes={`${size}px`} className="object-cover" />
+        <Image src={smallImage(src)} alt={alt} fill sizes={`${size}px`} className="object-cover" />
       ) : (
         <span aria-hidden="true" className="grid h-full w-full place-items-center" style={{ fontSize: size * 0.42 }}>
           {categoryEmoji(categoryId)}
