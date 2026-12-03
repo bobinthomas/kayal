@@ -1,43 +1,52 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import PhotoPicker from "@/components/PhotoPicker";
 import {
   categoryAction,
-  categorySlug,
   fetchAdminMenu,
-  importGroceries,
   menuAction,
   money,
-  SECTION_LABEL,
-  SECTION_PATH,
   type AdminCategory,
   type AdminMenuItem,
   type DuplicateItem,
-  type ImportSummary,
-  type Result,
   type ItemInput,
+  type Result,
   type Section,
 } from "@/lib/api";
-import { downloadText, GROCERY_COLUMNS, parseCsv, toCsv } from "@/lib/csv";
-import { readSheet, toImportRows, type Parsed } from "@/lib/posImport";
 
-type Act = (p: ReturnType<typeof menuAction>) => Promise<boolean>;
+/**
+ * Dashboard → Menu. Built for a phone: section tabs, search and filters, one
+ * compact card per item (photo, in-stock switch, popular star, ••• for the
+ * rest) and a floating "+ Add Item" button that opens the form in a bottom
+ * sheet. Categories and the grocery spreadsheet are in Settings.
+ */
 
 const SECTIONS: Section[] = ["menu", "grocery", "specials"];
+const TAB_LABEL: Record<Section, string> = { menu: "Restaurant", grocery: "Groceries", specials: "Specials" };
+const ADD_TITLE: Record<Section, string> = { menu: "Add Dish", grocery: "Add Grocery Item", specials: "Add Special" };
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 const DAY_LABEL: Record<(typeof DAYS)[number], string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
-const input = "w-full rounded-xl border border-leaf/25 bg-white px-3 py-2";
+const field =
+  "h-11 w-full rounded-lg border border-line bg-white px-3 text-[15px] text-night placeholder:text-muted focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/15";
+
+type SaveResult = Result<object>;
+type Save = (p: Promise<SaveResult>) => Promise<SaveResult>;
+type Act = (p: Promise<SaveResult>) => Promise<boolean>;
+/** Creates a category in the current section; an existing one with that name is reused. */
+type CreateCategory = (name: string) => Promise<{ id: string; note?: string } | { error: string }>;
+type Sheet = { mode: "add" } | { mode: "edit"; item: AdminMenuItem } | null;
 
 export default function MenuManager() {
   const [cats, setCats] = useState<AdminCategory[]>([]);
   const [items, setItems] = useState<AdminMenuItem[]>([]);
-  const [section, setSection] = useState<Section>("menu");
-  const [pick, setPick] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [section, setSection] = useState<Section>("grocery");
   const [query, setQuery] = useState("");
   const [catFilter, setCatFilter] = useState("");
   const [noPhoto, setNoPhoto] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<Sheet>(null);
 
   const load = useCallback(async () => {
     const r = await fetchAdminMenu();
@@ -45,6 +54,7 @@ export default function MenuManager() {
       setCats(r.categories);
       setItems(r.items);
     } else setMsg(r.error);
+    setLoaded(true);
   }, []);
 
   useEffect(() => {
@@ -52,6 +62,7 @@ export default function MenuManager() {
     return () => clearTimeout(t);
   }, [load]);
 
+  // Quick actions (stock, star, hide, delete) report errors above the list.
   const act: Act = async (p) => {
     const r = await p;
     setMsg(r.ok ? null : r.error);
@@ -59,7 +70,7 @@ export default function MenuManager() {
     return r.ok;
   };
 
-  // Item saves report their own errors (and duplicate warnings) inside the form.
+  // Form saves report their own errors (and duplicate warnings) in the sheet.
   const save: Save = async (p) => {
     const r = await p;
     if (r.ok) {
@@ -79,6 +90,8 @@ export default function MenuManager() {
     return { error: r.ok ? "Couldn't add the category." : r.error };
   };
 
+  const closeSheet = useCallback(() => setSheet(null), []);
+
   const sectionCats = cats.filter((c) => c.section === section);
   const inSection = items.filter((i) => i.section === section);
   const q = query.trim().toLowerCase();
@@ -87,308 +100,380 @@ export default function MenuManager() {
     (!catFilter || i.category_id === catFilter) &&
     (!noPhoto || !i.image_url);
   const listed = inSection.filter((i) => i.listed && matches(i));
-  // Catalog dishes come from the main site and are picked below; items added
-  // here that are hidden get their own list so they can be shown again.
+  // Catalog dishes come from the main site and are picked in the add sheet;
+  // hidden items added here get their own group so they can be shown again.
   const catalogHidden = inSection.filter((i) => !i.listed && !i.id.startsWith("custom-"));
   const ownHidden = inSection.filter((i) => !i.listed && i.id.startsWith("custom-") && matches(i));
-  const picked = items.find((i) => i.id === pick);
   const missingPhotos = inSection.filter((i) => i.listed && !i.image_url).length;
   const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? "";
+  const filtering = !!(q || catFilter || noPhoto);
 
-  // Groceries are added one by one from a phone in the aisle, so there the
-  // form comes first and starts open.
-  const addForm = (
-  <details key={section} open={section === "grocery"} className="rounded-2xl border border-leaf/15 bg-white p-4">
-    <summary className="cursor-pointer font-semibold text-leaf">
-      {section === "grocery" ? "Add a grocery item" : section === "specials" ? "Add a special" : "Add a dish"}
-    </summary>
-    {sectionCats.length === 0 ? (
-      <p className="mt-3 text-ink/60">Add a category for this section first (above).</p>
-    ) : (
-      <ItemForm
-        key={section}
-        section={section}
-        cats={sectionCats}
-        submitLabel="Add"
-        onCreateCategory={createCategory}
-        onSubmit={(v) => save(menuAction({ action: "create", ...v }))}
-      />
-    )}
-  </details>
-  );
+  function switchSection(s: Section) {
+    setSection(s);
+    setQuery("");
+    setCatFilter("");
+    setNoPhoto(false);
+    setMsg(null);
+  }
 
   return (
-    <div className="mt-6 space-y-8 pb-12 text-sm">
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Section">
-        {SECTIONS.map((s) => (
-          <button
-            key={s}
-            role="tab"
-            aria-selected={section === s}
-            onClick={() => {
-              setSection(s);
-              setPick("");
-              setQuery("");
-              setCatFilter("");
-              setNoPhoto(false);
-            }}
-            className={`rounded-full px-4 py-2 font-semibold ${section === s ? "bg-leaf text-cream" : "border border-leaf/25 text-leaf"}`}
-          >
-            {SECTION_LABEL[s]} ({items.filter((i) => i.section === s && i.listed).length})
-          </button>
-        ))}
-      </div>
-
-      <p className="flex flex-wrap items-center gap-2 text-ink/60">
-        Customers&apos; link to {SECTION_LABEL[section]}:
-        <CopyLink section={section} label="Copy section link" />
-      </p>
-
-      {msg && <p className="font-medium text-chilli">{msg}</p>}
-
-      {section === "grocery" && addForm}
-
-      <Categories section={section} cats={sectionCats} items={items} onChange={async (p) => {
-        const r = await p;
-        setMsg(r.ok ? null : r.error);
-        await load();
-        return r.ok;
-      }} />
-
-      {catalogHidden.length > 0 && (
-        <section className="rounded-2xl border border-leaf/15 bg-white p-4">
-          <h2 className="font-semibold text-leaf">Add an item from the catalog</h2>
-          <div className="mt-3 flex gap-2">
-            <select value={pick} onChange={(e) => setPick(e.target.value)} className={input}>
-              <option value="">Select a dish… ({catalogHidden.length} not shown)</option>
-              {sectionCats.map((c) => {
-                const group = catalogHidden.filter((i) => i.category_id === c.id);
-                if (!group.length) return null;
-                return (
-                  <optgroup key={c.id} label={c.name}>
-                    {group.map((i) => (
-                      <option key={i.id} value={i.id}>
-                        {i.name} — {money(i.price_cents)}
-                        {i.image_url ? "" : " (no photo)"}
-                      </option>
-                    ))}
-                  </optgroup>
-                );
-              })}
-            </select>
-            <button
-              disabled={!pick}
-              onClick={async () => {
-                if (await act(menuAction({ action: "list", id: pick }))) setPick("");
-              }}
-              className="rounded-full bg-leaf px-5 font-semibold text-cream disabled:opacity-50"
-            >
-              Add
-            </button>
-          </div>
-          {picked && (
-            <div className="mt-3 rounded-xl bg-cream p-3">
-              <PhotoPicker
-                url={picked.image_url}
-                hint={picked.image_url ? "This dish has a photo." : "This dish has no photo yet — add one before showing it (optional)."}
-                onChange={(url) => act(menuAction({ action: "image", id: picked.id, imageUrl: url ?? "" }))}
-              />
-            </div>
-          )}
-        </section>
-      )}
-
-      {section === "grocery" && <GrocerySpreadsheet items={inSection} catName={catName} onImported={load} />}
-
-      {section !== "grocery" && addForm}
-
-      <section>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold text-leaf">
-            Shown on the {SECTION_LABEL[section].toLowerCase()} ({listed.length})
-          </h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={section === "grocery" ? "Search name or SKU" : "Search"}
-              className="w-56 rounded-full border border-leaf/25 bg-white px-4 py-1.5"
-            />
-            <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)} className="rounded-full border border-leaf/25 bg-white px-3 py-1.5" aria-label="Filter by category">
-              <option value="">All categories</option>
-              {sectionCats.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <label className="flex items-center gap-1.5">
-              <input type="checkbox" checked={noPhoto} onChange={(e) => setNoPhoto(e.target.checked)} />
-              No photo only
-            </label>
-          </div>
-        </div>
-        {missingPhotos > 0 && (
-          <p className="mt-1 text-ink/60">
-            {`${missingPhotos} ${missingPhotos === 1 ? "item has" : "items have"} no photo — tap "Add photo" to upload one.`}
-          </p>
-        )}
-        {listed.length === 0 && <p className="mt-2 text-ink/60">Nothing shown here yet.</p>}
-        {sectionCats.map((c) => {
-          const group = listed.filter((i) => i.category_id === c.id);
-          if (!group.length) return null;
+    <div className="pb-28 text-sm">
+      <div role="tablist" aria-label="Section" className="no-scrollbar -mx-4 -mt-5 flex gap-6 overflow-x-auto overflow-y-hidden border-b border-line px-4">
+        {SECTIONS.map((s) => {
+          const active = section === s;
           return (
-            <div key={c.id} className="mt-4">
-              <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-ink/50">
-                {c.name} ({group.length})
-              </h3>
-              <ul className="divide-y divide-leaf/10 rounded-2xl border border-leaf/15 bg-white">
-                {group.map((i) => (
-                  <ItemRow key={i.id} item={i} cats={sectionCats} act={act} save={save} createCategory={createCategory} />
-                ))}
-              </ul>
-            </div>
+            <button
+              key={s}
+              role="tab"
+              aria-selected={active}
+              onClick={() => switchSection(s)}
+              className={`-mb-px shrink-0 border-b-2 py-3 text-[15px] transition ${
+                active ? "border-leaf font-bold text-leaf" : "border-transparent font-medium text-muted"
+              }`}
+            >
+              {TAB_LABEL[s]} ({items.filter((i) => i.section === s && i.listed).length})
+            </button>
           );
         })}
-      </section>
+      </div>
+
+      <div className="mt-4 space-y-2">
+        <label className="relative block">
+          <span className="sr-only">Search</span>
+          <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={section === "grocery" ? "Search name or SKU" : "Search"}
+            className="h-11 w-full rounded-lg bg-surface pl-9 pr-3 text-[15px] text-night placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-leaf/20"
+          />
+        </label>
+        <div className="flex items-center gap-3">
+          <select
+            value={catFilter}
+            onChange={(e) => setCatFilter(e.target.value)}
+            aria-label="Filter by category"
+            className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-white px-3 text-night"
+          >
+            <option value="">All categories</option>
+            {sectionCats.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <label className="flex shrink-0 items-center gap-2 text-night">
+            <input type="checkbox" checked={noPhoto} onChange={(e) => setNoPhoto(e.target.checked)} className="h-4 w-4 accent-leaf" />
+            No photo only
+          </label>
+        </div>
+        {missingPhotos > 0 && !noPhoto && (
+          <button type="button" onClick={() => setNoPhoto(true)} className="text-[13px] text-muted underline underline-offset-2">
+            {missingPhotos} {missingPhotos === 1 ? "item has" : "items have"} no photo
+          </button>
+        )}
+      </div>
+
+      {msg && <p className="mt-3 rounded-lg bg-chilli/10 px-3 py-2 font-medium text-chilli">{msg}</p>}
+
+      {loaded && listed.length === 0 && (
+        <p className="mt-8 text-center text-muted">{filtering ? "No items match." : "Nothing here yet — tap + Add Item."}</p>
+      )}
+
+      {sectionCats.map((c) => {
+        const group = listed.filter((i) => i.category_id === c.id);
+        if (!group.length) return null;
+        return (
+          <section key={c.id} className="mt-5">
+            <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              {c.name} ({group.length})
+            </h3>
+            <ul className="space-y-2">
+              {group.map((i) => (
+                <ItemCard key={i.id} item={i} catName={catName(i.category_id)} act={act} onEdit={() => setSheet({ mode: "edit", item: i })} />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
 
       {ownHidden.length > 0 && (
-        <section>
-          <h2 className="font-semibold text-leaf">Hidden ({ownHidden.length})</h2>
-          <p className="mt-1 text-ink/60">Added here but not shown to customers.</p>
-          <ul className="mt-3 divide-y divide-leaf/10 rounded-2xl border border-leaf/15 bg-white">
+        <section className="mt-8">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-muted">Hidden from customers ({ownHidden.length})</h3>
+          <p className="mb-2 mt-0.5 text-[13px] text-muted">Show one again from its ••• menu.</p>
+          <ul className="space-y-2">
             {ownHidden.map((i) => (
-              <ItemRow key={i.id} item={i} cats={sectionCats} act={act} save={save} createCategory={createCategory} />
+              <ItemCard key={i.id} item={i} catName={catName(i.category_id)} act={act} onEdit={() => setSheet({ mode: "edit", item: i })} />
             ))}
           </ul>
         </section>
+      )}
+
+      <button
+        type="button"
+        onClick={() => setSheet({ mode: "add" })}
+        className="fixed bottom-[calc(env(safe-area-inset-bottom)+1.25rem)] right-4 z-30 flex h-12 items-center gap-1.5 rounded-xl bg-leaf px-5 font-semibold text-white shadow-lg shadow-leaf/30 active:scale-95 sm:right-[max(1rem,calc(50vw-23rem))]"
+      >
+        <span className="text-xl leading-none">+</span> Add Item
+      </button>
+
+      {sheet && (
+        <BottomSheet title={sheet.mode === "add" ? ADD_TITLE[section] : "Edit item"} onClose={closeSheet}>
+          {sheet.mode === "add" ? (
+            <ItemForm
+              key={section}
+              section={section}
+              cats={sectionCats}
+              submitLabel="+ Add Item"
+              top={section !== "grocery" && catalogHidden.length > 0 ? <CatalogPicker items={catalogHidden} cats={sectionCats} act={act} /> : null}
+              onCreateCategory={createCategory}
+              onSubmit={(v) => save(menuAction({ action: "create", ...v }))}
+              onCancel={closeSheet}
+            />
+          ) : (
+            <ItemForm
+              key={sheet.item.id}
+              section={sheet.item.section}
+              cats={sectionCats}
+              item={sheet.item}
+              submitLabel="Save"
+              onCreateCategory={createCategory}
+              onSubmit={async (v) => {
+                const r = await save(menuAction({ action: "update", id: sheet.item.id, ...v }));
+                if (r.ok) setSheet(null);
+                return r;
+              }}
+              onCancel={closeSheet}
+            />
+          )}
+        </BottomSheet>
       )}
     </div>
   );
 }
 
-function Categories({
-  section,
-  cats,
-  items,
-  onChange,
-}: {
-  section: Section;
-  cats: AdminCategory[];
-  items: AdminMenuItem[];
-  onChange: (p: ReturnType<typeof categoryAction>) => Promise<boolean>;
-}) {
-  const [name, setName] = useState("");
-  const [blurb, setBlurb] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
+/** One item: photo (tap to change), name and details (tap to edit), stock switch, star, ••• menu. */
+function ItemCard({ item, catName, act, onEdit }: { item: AdminMenuItem; catName: string; act: Act; onEdit: () => void }) {
+  const popular = item.tags.includes("popular");
+  const meta = [
+    money(item.price_cents),
+    item.unit,
+    item.weight_adjusted ? "by weight" : null,
+    item.available_days && item.available_days.split(",").map((d) => d[0].toUpperCase() + d.slice(1)).join(", "),
+    catName,
+  ]
+    .filter(Boolean)
+    .join(" • ");
 
   return (
-    <details className="rounded-2xl border border-leaf/15 bg-white p-4">
-      <summary className="cursor-pointer font-semibold text-leaf">
-        Categories in {SECTION_LABEL[section]} ({cats.length})
-      </summary>
-      <ul className="mt-3 divide-y divide-leaf/10">
-        {cats.map((c) =>
-          editing === c.id ? (
-            <CategoryEdit key={c.id} cat={c} onCancel={() => setEditing(null)} onSave={async (v) => {
-              if (await onChange(categoryAction({ action: "category-update", id: c.id, ...v }))) setEditing(null);
-            }} />
-          ) : (
-            <li key={c.id} className="flex items-center justify-between gap-3 py-2">
-              <span className="min-w-0">
-                <span className="font-medium">{c.name}</span>
-                <span className="ml-2 text-ink/50">{items.filter((i) => i.category_id === c.id && i.listed).length} shown</span>
-                {c.blurb && <span className="block truncate text-ink/60">{c.blurb}</span>}
-              </span>
-              <span className="flex shrink-0 gap-2">
-                <CopyLink section={section} categoryName={c.name} />
-                <button className="rounded-full border px-3 py-1" onClick={() => setEditing(c.id)}>
-                  Edit
-                </button>
-              </span>
-            </li>
-          ),
-        )}
-      </ul>
-      <form
-        className="mt-3 flex flex-wrap gap-2"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (await onChange(categoryAction({ action: "category-create", name, blurb, section }))) {
-            setName("");
-            setBlurb("");
-          }
-        }}
-      >
-        <input required placeholder="New category name" value={name} onChange={(e) => setName(e.target.value)} className={`${input} sm:w-56`} />
-        <input placeholder="Short description (optional)" value={blurb} onChange={(e) => setBlurb(e.target.value)} className={`${input} sm:flex-1`} />
-        <button type="submit" className="rounded-full bg-leaf px-5 py-2 font-semibold text-cream">
-          Add category
+    <li className={`flex items-center gap-3 rounded-xl border border-line bg-white p-2.5 ${item.listed ? "" : "opacity-70"}`}>
+      <PhotoPicker variant="thumb" url={item.image_url} onChange={(url) => act(menuAction({ action: "image", id: item.id, imageUrl: url ?? "" }))} />
+      <button type="button" onClick={onEdit} className="min-w-0 flex-1 text-left">
+        <p className="line-clamp-2 font-semibold leading-snug text-night">{item.name}</p>
+        <p className="mt-0.5 truncate text-[13px] text-muted">{meta}</p>
+      </button>
+      <Switch
+        on={!!item.available}
+        onLabel={item.section === "grocery" ? "In stock" : "Available"}
+        onToggle={() => act(menuAction({ action: "availability", id: item.id, available: !item.available }))}
+      />
+      {item.listed && (
+        <button
+          type="button"
+          aria-pressed={popular}
+          aria-label={popular ? `${item.name} is popular — tap to unmark` : `Mark ${item.name} popular`}
+          onClick={() => act(menuAction({ action: "popular", id: item.id, popular: !popular }))}
+          className={`grid h-9 w-8 shrink-0 place-items-center rounded-lg text-xl ${popular ? "text-turmeric" : "text-muted/60"}`}
+        >
+          {popular ? "★" : "☆"}
         </button>
-      </form>
-    </details>
-  );
-}
-
-function CategoryEdit({
-  cat,
-  onSave,
-  onCancel,
-}: {
-  cat: AdminCategory;
-  onSave: (v: { name: string; blurb: string; section: Section }) => void;
-  onCancel: () => void;
-}) {
-  const [name, setName] = useState(cat.name);
-  const [blurb, setBlurb] = useState(cat.blurb ?? "");
-  const [section, setSection] = useState<Section>(cat.section);
-  return (
-    <li className="space-y-2 py-2">
-      <input value={name} onChange={(e) => setName(e.target.value)} className={input} />
-      <input value={blurb} onChange={(e) => setBlurb(e.target.value)} placeholder="Short description (optional)" className={input} />
-      <label className="flex items-center gap-2">
-        Section
-        <select value={section} onChange={(e) => setSection(e.target.value as Section)} className="rounded-xl border border-leaf/25 px-3 py-2">
-          {SECTIONS.map((s) => (
-            <option key={s} value={s}>
-              {SECTION_LABEL[s]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {section !== cat.section && <p className="text-ink/60">All items in this category move to {SECTION_LABEL[section]}.</p>}
-      <div className="flex gap-2">
-        <button className="rounded-full bg-leaf px-4 py-1.5 text-cream" onClick={() => onSave({ name, blurb, section })}>
-          Save
-        </button>
-        <button className="rounded-full border px-4 py-1.5" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
+      )}
+      <Overflow item={item} act={act} onEdit={onEdit} />
     </li>
   );
 }
 
-type SaveResult = Result<object>;
-type Save = (p: Promise<SaveResult>) => Promise<SaveResult>;
-/** Creates a category in the current section; an existing one with that name is reused. */
-type CreateCategory = (name: string) => Promise<{ id: string; note?: string } | { error: string }>;
+function Switch({ on, onLabel, onToggle }: { on: boolean; onLabel: string; onToggle: () => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={onLabel} onClick={onToggle} className="flex w-12 shrink-0 flex-col items-center gap-1">
+      <span className={`relative h-5 w-9 rounded-full transition-colors ${on ? "bg-leaf" : "bg-line"}`}>
+        <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${on ? "left-[18px]" : "left-0.5"}`} />
+      </span>
+      <span className={`text-[10px] leading-none ${on ? "text-muted" : "font-semibold text-chilli"}`}>{on ? onLabel : "Sold out"}</span>
+    </button>
+  );
+}
+
+/** The ••• menu: edit, hide/show, and delete (items added here only — catalog dishes are hidden instead). */
+function Overflow({ item, act, onEdit }: { item: AdminMenuItem; act: Act; onEdit: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const own = item.id.startsWith("custom-");
+  const close = () => {
+    setOpen(false);
+    setConfirmDelete(false);
+  };
+  const entry = "block w-full px-4 py-2.5 text-left text-[15px] hover:bg-surface";
+
+  return (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        aria-label={`More actions for ${item.name}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="grid h-9 w-8 place-items-center rounded-lg text-base tracking-tighter text-muted hover:bg-surface"
+      >
+        •••
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={close} aria-hidden="true" />
+          <div role="menu" className="absolute right-0 top-full z-40 mt-1 w-52 overflow-hidden rounded-lg border border-line bg-white py-1 shadow-lg">
+            <button
+              type="button"
+              role="menuitem"
+              className={entry}
+              onClick={() => {
+                close();
+                onEdit();
+              }}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className={entry}
+              onClick={() => {
+                close();
+                void act(menuAction({ action: item.listed ? "unlist" : "list", id: item.id }));
+              }}
+            >
+              {item.listed ? "Hide from customers" : "Show to customers"}
+            </button>
+            {own &&
+              (confirmDelete ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={`${entry} bg-chilli/10 font-semibold text-chilli`}
+                  onClick={() => {
+                    close();
+                    void act(menuAction({ action: "delete", id: item.id }));
+                  }}
+                >
+                  Tap again to delete for good
+                </button>
+              ) : (
+                <button type="button" role="menuitem" className={`${entry} text-chilli`} onClick={() => setConfirmDelete(true)}>
+                  Delete
+                </button>
+              ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function BottomSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="absolute inset-0 bg-black/40" onClick={onClose} aria-hidden="true" />
+      <div className="absolute inset-x-0 bottom-0 mx-auto flex max-h-[92dvh] max-w-lg flex-col rounded-t-2xl bg-white text-sm shadow-2xl">
+        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-line" aria-hidden="true" />
+        <div className="flex items-center justify-between px-4 pb-2 pt-1">
+          <h2 className="text-base font-bold text-night">{title}</h2>
+          <button type="button" aria-label="Close" onClick={onClose} className="grid h-9 w-9 place-items-center rounded-lg text-lg text-muted hover:bg-surface">
+            ✕
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Restaurant/specials: show a dish from the main-site catalog instead of typing it in. */
+function CatalogPicker({ items, cats, act }: { items: AdminMenuItem[]; cats: AdminCategory[]; act: Act }) {
+  const [pick, setPick] = useState("");
+  return (
+    <div className="space-y-2 rounded-xl bg-surface p-3">
+      <p className="font-semibold text-night">From the menu catalog</p>
+      <div className="flex gap-2">
+        <select value={pick} onChange={(e) => setPick(e.target.value)} className={`${field} min-w-0 flex-1`} aria-label="Catalog dish">
+          <option value="">Select a dish… ({items.length} not shown)</option>
+          {cats.map((c) => {
+            const group = items.filter((i) => i.category_id === c.id);
+            if (!group.length) return null;
+            return (
+              <optgroup key={c.id} label={c.name}>
+                {group.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.name} — {money(i.price_cents)}
+                  </option>
+                ))}
+              </optgroup>
+            );
+          })}
+        </select>
+        <button
+          type="button"
+          disabled={!pick}
+          onClick={async () => {
+            if (await act(menuAction({ action: "list", id: pick }))) setPick("");
+          }}
+          className="h-11 shrink-0 rounded-lg bg-leaf px-4 font-semibold text-white disabled:opacity-40"
+        >
+          Show
+        </button>
+      </div>
+      <p className="text-[13px] text-muted">Or add a new one below.</p>
+    </div>
+  );
+}
+
+function Labeled({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[13px] font-medium text-night/80">{label}</span>
+      {children}
+    </label>
+  );
+}
 
 const NEW_CATEGORY = "__new__";
 
 /**
- * Add / edit form; shows the grocery or specials fields for that section.
- * Built for adding stock from a phone in the aisle: photo first, the category
- * stays selected between adds, and a new category can be made without
- * leaving the form. Warns before moving an item to another category and
- * before adding a second item with the same name and pack size.
+ * Add / edit form (inside the bottom sheet); shows the grocery or specials
+ * fields for that section. Built for adding stock from a phone in the aisle:
+ * photo first, the category stays selected between adds, and a new category
+ * can be made without leaving the form. Warns before moving an item to
+ * another category and before adding a second item with the same name and
+ * pack size.
  */
 function ItemForm({
   section,
   cats,
   item,
   submitLabel,
+  top,
   onSubmit,
   onCreateCategory,
   onCancel,
@@ -397,13 +482,15 @@ function ItemForm({
   cats: AdminCategory[];
   item?: AdminMenuItem;
   submitLabel: string;
+  top?: ReactNode;
   onSubmit: (v: ItemInput) => Promise<SaveResult>;
   onCreateCategory: CreateCategory;
-  onCancel?: () => void;
+  onCancel: () => void;
 }) {
-  const formRef = useRef<HTMLFormElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [categoryId, setCategoryId] = useState(item?.category_id ?? cats[0]?.id ?? "");
-  const [newCat, setNewCat] = useState<string | null>(null);
+  // No categories yet: start straight on "new category".
+  const [newCat, setNewCat] = useState<string | null>(cats.length === 0 ? "" : null);
   const [catNote, setCatNote] = useState<string | null>(null);
   const [name, setName] = useState(item?.name ?? "");
   const [desc, setDesc] = useState(item?.description ?? "");
@@ -486,7 +573,7 @@ function ItemForm({
       setSku("");
       setUnit("");
       setWeighed(false);
-      formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      bodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     }
   }
 
@@ -502,487 +589,232 @@ function ItemForm({
   };
 
   return (
-    <form ref={formRef} onSubmit={submit} onChange={touched} className="mt-3 scroll-mt-4 space-y-3">
-      {added && (
-        <p role="status" className="rounded-xl bg-leaf/10 px-3 py-2 font-medium text-leaf">
-          ✓ Added {added}. Next item — still in {catLabel(categoryId)}.
-        </p>
-      )}
-      <PhotoPicker url={image} hint="Photo (optional)" onChange={(url) => setImage(url)} />
-
-      {newCat === null ? (
-        <select
-          value={categoryId}
-          onChange={(e) => {
-            setCatNote(null);
-            if (e.target.value === NEW_CATEGORY) setNewCat("");
-            else {
-              setCategoryId(e.target.value);
-              setConfirmMove(false);
-            }
-          }}
-          className={input}
-          aria-label="Category"
-        >
-          {cats.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-          <option value={NEW_CATEGORY}>+ New category…</option>
-        </select>
-      ) : (
-        <div className="flex flex-wrap gap-2 rounded-xl bg-cream p-2">
-          <input
-            autoFocus
-            placeholder="New category name, e.g. Frozen"
-            value={newCat}
-            onChange={(e) => setNewCat(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void addCategory();
-              }
-            }}
-            className={`${input} flex-1`}
-          />
-          <button type="button" disabled={busy || !newCat.trim()} onClick={addCategory} className="rounded-full bg-leaf px-4 py-2 font-semibold text-cream disabled:opacity-50">
-            Add category
-          </button>
-          <button
-            type="button"
-            className="rounded-full border px-4 py-2"
-            onClick={() => {
-              setNewCat(null);
-              setCatNote(null);
-            }}
-          >
-            Cancel
-          </button>
-        </div>
-      )}
-      {catNote && <p className="text-ink/70">{catNote}</p>}
-
-      {confirmMove && moving && (
-        <div role="alert" className="space-y-2 rounded-xl border border-chilli/40 bg-chilli/5 p-3">
-          <p>
-            <strong>{item.name}</strong> is in <strong>{catLabel(item.category_id)}</strong>. Saving moves it to{" "}
-            <strong>{catLabel(categoryId)}</strong> — it will no longer show under {catLabel(item.category_id)}.
+    <form onSubmit={submit} onChange={touched} className="flex min-h-0 flex-1 flex-col">
+      <div ref={bodyRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 pt-1">
+        {added && (
+          <p role="status" className="rounded-lg bg-brand-soft px-3 py-2 font-medium text-leaf">
+            ✓ Added {added}. Next item — still in {catLabel(categoryId)}.
           </p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={() => save({ moveConfirmed: true })} className="rounded-full bg-chilli px-4 py-1.5 font-semibold text-white">
-              Yes, move it
-            </button>
-            <button
-              type="button"
-              className="rounded-full border px-4 py-1.5"
-              onClick={() => {
-                setCategoryId(item.category_id);
-                setConfirmMove(false);
-              }}
-            >
-              Keep in {catLabel(item.category_id)}
-            </button>
-          </div>
-        </div>
-      )}
-
-      <input required placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} className={input} />
-      <div className="flex flex-wrap gap-2">
-        <input required placeholder="Price e.g. 12.50" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} className={`${input} sm:w-40`} />
-        {section === "grocery" && (
-          <input placeholder="Pack size e.g. 1 kg" value={unit} onChange={(e) => setUnit(e.target.value)} className={`${input} sm:w-40`} />
         )}
-      </div>
-      <input placeholder="Description (optional)" value={desc} onChange={(e) => setDesc(e.target.value)} className={input} />
-      {section === "grocery" && (
-        <input placeholder="SKU / barcode (optional)" value={sku} onChange={(e) => setSku(e.target.value)} className={`${input} sm:w-60`} />
-      )}
+        {top}
 
-      {section === "grocery" && (
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={weighed} onChange={(e) => setWeighed(e.target.checked)} />
-          Priced by weight — final price set after weighing
-        </label>
-      )}
+        <div>
+          <span className="mb-1 block text-[13px] font-medium text-night/80">Photo (Optional)</span>
+          <PhotoPicker variant="box" url={image} onChange={(url) => setImage(url)} />
+        </div>
 
-      {section === "specials" && (
-        <div className="space-y-2 rounded-xl bg-cream p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">Served on</span>
-            {DAYS.map((d) => (
-              <label key={d} className="flex items-center gap-1">
-                <input
-                  type="checkbox"
-                  checked={days.includes(d)}
-                  onChange={(e) => setDays((ds) => (e.target.checked ? [...ds, d] : ds.filter((x) => x !== d)))}
-                />
-                {DAY_LABEL[d]}
-              </label>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">Order by</span>
-            <select value={cutDay} onChange={(e) => setCutDay(e.target.value)} className="rounded-xl border border-leaf/25 px-3 py-2">
-              <option value="">No cut-off</option>
-              {DAYS.map((d) => (
-                <option key={d} value={d}>
-                  {DAY_LABEL[d]}
+        <div>
+          <span className="mb-1 block text-[13px] font-medium text-night/80">Category</span>
+          {newCat === null ? (
+            <select
+              value={categoryId}
+              onChange={(e) => {
+                setCatNote(null);
+                if (e.target.value === NEW_CATEGORY) setNewCat("");
+                else {
+                  setCategoryId(e.target.value);
+                  setConfirmMove(false);
+                }
+              }}
+              className={field}
+              aria-label="Category"
+            >
+              {cats.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
                 </option>
               ))}
+              <option value={NEW_CATEGORY}>+ New category…</option>
             </select>
-            {cutDay && <input type="time" value={cutTime} onChange={(e) => setCutTime(e.target.value)} className="rounded-xl border border-leaf/25 px-3 py-2" />}
-            {cutDay && <span className="text-ink/60">Sydney time, for that week&apos;s days</span>}
-          </div>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={pickupOnly} onChange={(e) => setPickupOnly(e.target.checked)} />
-            Pickup only
-          </label>
+          ) : (
+            <div className="flex gap-2">
+              <input
+                autoFocus
+                aria-label="New category name"
+                placeholder="New category, e.g. Frozen"
+                value={newCat}
+                onChange={(e) => setNewCat(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void addCategory();
+                  }
+                }}
+                className={`${field} min-w-0 flex-1`}
+              />
+              <button
+                type="button"
+                disabled={busy || !newCat.trim()}
+                onClick={addCategory}
+                className="h-11 shrink-0 rounded-lg bg-leaf px-3 font-semibold text-white disabled:opacity-40"
+              >
+                Add
+              </button>
+              {cats.length > 0 && (
+                <button
+                  type="button"
+                  aria-label="Cancel new category"
+                  className="h-11 shrink-0 rounded-lg border border-line px-3"
+                  onClick={() => {
+                    setNewCat(null);
+                    setCatNote(null);
+                  }}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          )}
+          {catNote && <p className="mt-1 text-[13px] text-night/70">{catNote}</p>}
         </div>
-      )}
 
-      {section !== "grocery" && (
-        <div className="flex gap-4">
-          <label>
-            <input type="checkbox" checked={veg} onChange={(e) => setVeg(e.target.checked)} /> Veg
-          </label>
-          <label>
-            <input type="checkbox" checked={spicy} onChange={(e) => setSpicy(e.target.checked)} /> Spicy
-          </label>
-        </div>
-      )}
-
-      {dup && (
-        <div role="alert" className="space-y-2 rounded-xl border border-chilli/40 bg-chilli/5 p-3">
-          <p>
-            <strong>
-              {dup.name}
-              {dup.unit ? ` (${dup.unit})` : ""}
-            </strong>{" "}
-            is already in <strong>{dup.category}</strong>. Is this a different product?
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={() => save({ moveConfirmed: true, allowDuplicate: true })} className="rounded-full bg-chilli px-4 py-1.5 font-semibold text-white">
-              {item ? "Save anyway" : "Add anyway"}
-            </button>
-            <button type="button" className="rounded-full border px-4 py-1.5" onClick={() => setDup(null)}>
-              Go back and change it
-            </button>
+        {confirmMove && moving && (
+          <div role="alert" className="space-y-2 rounded-lg border border-chilli/40 bg-chilli/5 p-3">
+            <p>
+              <strong>{item.name}</strong> is in <strong>{catLabel(item.category_id)}</strong>. Saving moves it to{" "}
+              <strong>{catLabel(categoryId)}</strong> — it will no longer show under {catLabel(item.category_id)}.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={() => save({ moveConfirmed: true })} className="h-9 rounded-lg bg-chilli px-3 font-semibold text-white">
+                Yes, move it
+              </button>
+              <button
+                type="button"
+                className="h-9 rounded-lg border border-line bg-white px-3"
+                onClick={() => {
+                  setCategoryId(item.category_id);
+                  setConfirmMove(false);
+                }}
+              >
+                Keep in {catLabel(item.category_id)}
+              </button>
+            </div>
           </div>
+        )}
+
+        <Labeled label="Name">
+          <input required value={name} onChange={(e) => setName(e.target.value)} className={field} autoComplete="off" />
+        </Labeled>
+        <div className={section === "grocery" ? "grid grid-cols-2 gap-3" : ""}>
+          <Labeled label="Price">
+            <input required placeholder="e.g. 12.50" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} className={field} />
+          </Labeled>
+          {section === "grocery" && (
+            <Labeled label="Pack Size">
+              <input placeholder="e.g. 1 kg" value={unit} onChange={(e) => setUnit(e.target.value)} className={field} />
+            </Labeled>
+          )}
         </div>
-      )}
-      {error && <p className="font-medium text-chilli">{error}</p>}
-      <div className="flex gap-2">
-        <button type="submit" disabled={busy} className="rounded-full bg-leaf px-8 py-2.5 font-semibold text-cream disabled:opacity-60">
+        <Labeled label="Description (Optional)">
+          <input value={desc} onChange={(e) => setDesc(e.target.value)} className={field} />
+        </Labeled>
+        {section === "grocery" && (
+          <Labeled label="SKU / Barcode (Optional)">
+            <input value={sku} onChange={(e) => setSku(e.target.value)} className={field} autoComplete="off" />
+          </Labeled>
+        )}
+
+        {section === "grocery" && (
+          <label className="flex items-center gap-2 text-night">
+            <input type="checkbox" checked={weighed} onChange={(e) => setWeighed(e.target.checked)} className="h-4 w-4 accent-leaf" />
+            Priced by weight <span className="text-muted">— final price set after weighing</span>
+          </label>
+        )}
+
+        {section === "specials" && (
+          <div className="space-y-3 rounded-lg bg-surface p-3">
+            <div>
+              <span className="mb-1 block text-[13px] font-medium text-night/80">Served on</span>
+              <div className="flex flex-wrap gap-x-3 gap-y-2">
+                {DAYS.map((d) => (
+                  <label key={d} className="flex items-center gap-1">
+                    <input
+                      type="checkbox"
+                      className="accent-leaf"
+                      checked={days.includes(d)}
+                      onChange={(e) => setDays((ds) => (e.target.checked ? [...ds, d] : ds.filter((x) => x !== d)))}
+                    />
+                    {DAY_LABEL[d]}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div>
+              <span className="mb-1 block text-[13px] font-medium text-night/80">Order by (Sydney time)</span>
+              <div className="flex gap-2">
+                <select value={cutDay} onChange={(e) => setCutDay(e.target.value)} className={field} aria-label="Cut-off day">
+                  <option value="">No cut-off</option>
+                  {DAYS.map((d) => (
+                    <option key={d} value={d}>
+                      {DAY_LABEL[d]}
+                    </option>
+                  ))}
+                </select>
+                {cutDay && <input type="time" aria-label="Cut-off time" value={cutTime} onChange={(e) => setCutTime(e.target.value)} className={field} />}
+              </div>
+            </div>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" className="accent-leaf" checked={pickupOnly} onChange={(e) => setPickupOnly(e.target.checked)} />
+              Pickup only
+            </label>
+          </div>
+        )}
+
+        {section !== "grocery" && (
+          <div className="flex gap-5 text-night">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" className="h-4 w-4 accent-leaf" checked={veg} onChange={(e) => setVeg(e.target.checked)} /> Veg
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" className="h-4 w-4 accent-leaf" checked={spicy} onChange={(e) => setSpicy(e.target.checked)} /> Spicy
+            </label>
+          </div>
+        )}
+
+        {dup && (
+          <div role="alert" className="space-y-2 rounded-lg border border-chilli/40 bg-chilli/5 p-3">
+            <p>
+              <strong>
+                {dup.name}
+                {dup.unit ? ` (${dup.unit})` : ""}
+              </strong>{" "}
+              is already in <strong>{dup.category}</strong>. Is this a different product?
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => save({ moveConfirmed: true, allowDuplicate: true })}
+                className="h-9 rounded-lg bg-chilli px-3 font-semibold text-white"
+              >
+                {item ? "Save anyway" : "Add anyway"}
+              </button>
+              <button type="button" className="h-9 rounded-lg border border-line bg-white px-3" onClick={() => setDup(null)}>
+                Go back and change it
+              </button>
+            </div>
+          </div>
+        )}
+        {error && <p className="font-medium text-chilli">{error}</p>}
+      </div>
+
+      <div className="flex gap-2 border-t border-line px-4 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-3">
+        <button type="button" onClick={onCancel} className="h-11 flex-1 rounded-lg border border-line font-semibold text-night">
+          Cancel
+        </button>
+        <button type="submit" disabled={busy} className="h-11 flex-[2] rounded-lg bg-leaf font-semibold text-white disabled:opacity-60">
           {busy ? "Saving…" : submitLabel}
         </button>
-        {onCancel && (
-          <button type="button" className="rounded-full border px-6 py-2" onClick={onCancel}>
-            Cancel
-          </button>
-        )}
       </div>
     </form>
   );
 }
 
-function ItemRow({
-  item,
-  cats,
-  act,
-  save,
-  createCategory,
-}: {
-  item: AdminMenuItem;
-  cats: AdminCategory[];
-  act: Act;
-  save: Save;
-  createCategory: CreateCategory;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const own = item.id.startsWith("custom-");
-
-  if (editing) {
-    return (
-      <li className="p-3">
-        <ItemForm
-          section={item.section}
-          cats={cats}
-          item={item}
-          submitLabel="Save"
-          onCancel={() => setEditing(false)}
-          onCreateCategory={createCategory}
-          onSubmit={async (v) => {
-            const r = await save(menuAction({ action: "update", id: item.id, ...v }));
-            if (r.ok) setEditing(false);
-            return r;
-          }}
-        />
-      </li>
-    );
-  }
-
-  const facts = [
-    money(item.price_cents),
-    item.unit,
-    item.sku && `SKU ${item.sku}`,
-    item.weight_adjusted ? "by weight" : null,
-    item.available_days && `${item.available_days.split(",").map((d) => d[0].toUpperCase() + d.slice(1)).join(", ")}`,
-    item.cutoff && `order by ${item.cutoff}`,
-    item.pickup_only ? "pickup only" : null,
-  ].filter(Boolean);
-
+function SearchIcon({ className = "" }: { className?: string }) {
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 p-3">
-      <div className="flex min-w-0 items-center gap-3">
-        <PhotoPicker compact url={item.image_url} onChange={(url) => act(menuAction({ action: "image", id: item.id, imageUrl: url ?? "" }))} />
-        <div className="min-w-0">
-          <p className="font-medium">
-            {item.name}
-            {!item.available && <span className="ml-2 rounded bg-chilli/15 px-1.5 text-xs text-chilli">sold out</span>}
-            {!item.listed && <span className="ml-2 rounded bg-ink/10 px-1.5 text-xs">hidden</span>}
-          </p>
-          <p className="text-ink/60">{facts.join(" · ")}</p>
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {item.listed ? (
-          <button
-            className={`rounded-full px-3 py-1 ${item.tags.includes("popular") ? "bg-leaf text-cream" : "border"}`}
-            onClick={() => act(menuAction({ action: "popular", id: item.id, popular: !item.tags.includes("popular") }))}
-          >
-            {item.tags.includes("popular") ? "★ Popular" : "Mark popular"}
-          </button>
-        ) : (
-          <button className="rounded-full bg-leaf px-3 py-1 text-cream" onClick={() => act(menuAction({ action: "list", id: item.id }))}>
-            Show
-          </button>
-        )}
-        <button className="rounded-full border px-3 py-1" onClick={() => act(menuAction({ action: "availability", id: item.id, available: !item.available }))}>
-          {item.available ? "Mark sold out" : "Mark available"}
-        </button>
-        <button className="rounded-full border px-3 py-1" onClick={() => setEditing(true)}>
-          Edit
-        </button>
-        {item.listed ? (
-          <button className="rounded-full border px-3 py-1" onClick={() => act(menuAction({ action: "unlist", id: item.id }))}>
-            Hide
-          </button>
-        ) : null}
-        {own &&
-          (confirmDelete ? (
-            <button className="rounded-full bg-chilli px-3 py-1 text-white" onClick={() => act(menuAction({ action: "delete", id: item.id }))}>
-              Delete for good?
-            </button>
-          ) : (
-            <button className="rounded-full border border-chilli px-3 py-1 text-chilli" onClick={() => setConfirmDelete(true)}>
-              Delete
-            </button>
-          ))}
-      </div>
-    </li>
-  );
-}
-
-/** Template, export and import of the grocery list as a spreadsheet (CSV). */
-function GrocerySpreadsheet({
-  items,
-  catName,
-  onImported,
-}: {
-  items: AdminMenuItem[];
-  catName: (id: string) => string;
-  onImported: () => Promise<void>;
-}) {
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [parsed, setParsed] = useState<Parsed | null>(null);
-  const [fileName, setFileName] = useState("");
-  const [preview, setPreview] = useState<ImportSummary | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-
-  const exportRows = useMemo(
-    () =>
-      items.map((i) => ({
-        sku: i.sku ?? "",
-        name: i.name,
-        category: catName(i.category_id),
-        price: (i.price_cents / 100).toFixed(2),
-        unit: i.unit ?? "",
-        weight_adjusted: i.weight_adjusted ? "yes" : "no",
-        description: i.description ?? "",
-        image_url: i.image_url ?? "",
-        available: i.available ? "yes" : "no",
-        shown: i.listed ? "yes" : "no",
-      })),
-    [items, catName],
-  );
-  const missingSku = items.filter((i) => !i.sku).length;
-
-  async function onFile(file: File) {
-    setDone(null);
-    setError(null);
-    setPreview(null);
-    setBusy(true);
-    let sheet: Record<string, string>[];
-    try {
-      sheet = /\.csv$/i.test(file.name) ? parseCsv(await file.text()) : await readSheet(file);
-    } catch {
-      setBusy(false);
-      return setError("Couldn't read that file. Use the POS export (.xls / .xlsx) or a .csv.");
-    }
-    if (sheet.length === 0) {
-      setBusy(false);
-      return setError("That file has no rows.");
-    }
-    const parsed = toImportRows(sheet);
-    if (parsed.format === "template") {
-      const missing = ["sku", "name", "category", "price"].filter((c) => !(c in sheet[0]));
-      if (missing.length) {
-        setBusy(false);
-        return setError(`Not a POS export, and missing template columns: ${missing.join(", ")}.`);
-      }
-    }
-    setFileName(file.name);
-    setParsed(parsed);
-    const r = await importGroceries(parsed.rows, parsed.format, true);
-    setBusy(false);
-    if (r.ok) setPreview(r);
-    else setError(r.error);
-  }
-
-  async function confirm() {
-    if (!parsed) return;
-    setBusy(true);
-    const r = await importGroceries(parsed.rows, parsed.format, false);
-    setBusy(false);
-    if (!r.ok) return setError(r.error);
-    setDone(`Imported ${fileName}: ${r.created} added, ${r.updated} updated.`);
-    setParsed(null);
-    setPreview(null);
-    if (fileRef.current) fileRef.current.value = "";
-    await onImported();
-  }
-
-  return (
-    <section className="rounded-2xl border border-leaf/15 bg-white p-4">
-      <h2 className="font-semibold text-leaf">Spreadsheet</h2>
-      <p className="mt-1 text-ink/60">
-        <strong className="text-ink">POS export:</strong> import the stock export (.xls) straight from the POS. New items come in with a tidied name and pack
-        size (fix any typos here once); items already online only get their price and stock, and no stock means sold out. Items without a price wait
-        under Hidden until they have one. Costs and stock values in the file are never sent.
-      </p>
-      <p className="mt-1 text-ink/60">
-        <strong className="text-ink">Template:</strong> or use the dashboard template ({GROCERY_COLUMNS.join(", ")}), which updates everything for a
-        known SKU.
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button
-          className="rounded-full border px-4 py-1.5"
-          onClick={() =>
-            downloadText(
-              "kayal-groceries-template.csv",
-              toCsv(GROCERY_COLUMNS, [
-                { sku: "RICE-MATTA-5", name: "Matta rice", category: "Rice & grains", price: "18.99", unit: "5 kg", weight_adjusted: "no", available: "yes", shown: "yes" },
-                { sku: "FISH-KING-1", name: "Kingfish steaks", category: "Fresh fish", price: "32.00", unit: "per kg", weight_adjusted: "yes", available: "yes", shown: "yes" },
-              ]),
-            )
-          }
-        >
-          Download template
-        </button>
-        <button className="rounded-full border px-4 py-1.5" disabled={items.length === 0} onClick={() => downloadText("kayal-groceries.csv", toCsv(GROCERY_COLUMNS, exportRows))}>
-          Export current list ({items.length})
-        </button>
-        <label className="cursor-pointer rounded-full bg-leaf px-4 py-1.5 font-semibold text-cream">
-          Import file…
-          <input ref={fileRef} type="file" accept=".xls,.xlsx,.csv,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
-        </label>
-      </div>
-      {missingSku > 0 && (
-        <p className="mt-2 text-ink/60">
-          {missingSku} item{missingSku === 1 ? " has" : "s have"} no SKU — export, fill in the sku column and import to link them; otherwise an import adds them as new items.
-        </p>
-      )}
-      {busy && <p className="mt-3 text-ink/60">Checking…</p>}
-      {error && <p className="mt-3 font-medium text-chilli">{error}</p>}
-      {done && <p className="mt-3 font-medium text-leaf">{done}</p>}
-      {preview && (
-        <div className="mt-3 rounded-xl bg-cream p-3">
-          <p className="font-medium">
-            {fileName} ({preview.format === "pos" ? "POS export" : "template"}): {preview.created} new, {preview.updated} to update
-            {preview.newCategories.length > 0 && ` · new aisles: ${preview.newCategories.join(", ")}`}
-          </p>
-          {preview.format === "pos" && (
-            <p className="mt-1 text-ink/70">
-              {preview.hiddenNoPrice > 0 && `${preview.hiddenNoPrice} new without a price (will wait under Hidden). `}
-              {preview.soldOut > 0 && `${preview.soldOut} out of stock (sold out). `}
-              {parsed && parsed.skipped.length > 0 && `Skipped: ${parsed.skipped.join(", ")}.`}
-            </p>
-          )}
-          {parsed?.format === "pos" && preview.created > 0 && (
-            <details className="mt-2">
-              <summary className="cursor-pointer text-ink/70">How names will look ({parsed.rows.length})</summary>
-              <ul className="mt-1 max-h-60 overflow-auto rounded-lg bg-white p-2 text-xs">
-                {parsed.rows.map((r) => (
-                  <li key={r.sku} className="flex justify-between gap-3 py-0.5">
-                    <span>
-                      {r.name}
-                      {r.unit && <span className="text-ink/50"> · {r.unit}</span>}
-                    </span>
-                    <span className="shrink-0 text-ink/50">
-                      {r.category} · {r.price ? `$${r.price}` : "no price"}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-          {preview.errors.length > 0 ? (
-            <>
-              <p className="mt-2 font-medium text-chilli">Fix these rows and choose the file again — nothing was imported:</p>
-              <ul className="mt-1 list-disc pl-5 text-chilli">
-                {preview.errors.slice(0, 20).map((e) => (
-                  <li key={e.row}>
-                    Row {e.row}: {e.error}
-                  </li>
-                ))}
-                {preview.errors.length > 20 && <li>…and {preview.errors.length - 20} more</li>}
-              </ul>
-            </>
-          ) : (
-            <button disabled={busy} onClick={confirm} className="mt-2 rounded-full bg-leaf px-5 py-1.5 font-semibold text-cream disabled:opacity-50">
-              Import {preview.created + preview.updated} items
-            </button>
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
-
-/** Copies a storefront link (section, or a category's #anchor) for sharing in messages. */
-function CopyLink({ section, categoryName, label = "Copy link" }: { section: Section; categoryName?: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
-  const url = () => `${window.location.origin}${SECTION_PATH[section]}${categoryName ? `#${categorySlug(categoryName)}` : ""}`;
-  return (
-    <button
-      type="button"
-      className="rounded-full border px-3 py-1"
-      title="Link to share in messages"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(url());
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
-        } catch {
-          window.prompt("Copy this link:", url());
-        }
-      }}
-    >
-      {copied ? "Copied ✓" : label}
-    </button>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className={className}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </svg>
   );
 }

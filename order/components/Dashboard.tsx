@@ -25,20 +25,20 @@ function Tabs() {
   return (
     <div className="min-h-dvh bg-white">
       <header className="sticky top-0 z-20 border-b border-line bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 pt-4">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 pt-3">
           <p className="text-sm font-bold text-night">
             Kayal <span className="font-medium text-muted">admin</span>
           </p>
         </div>
-        <nav className="no-scrollbar mx-auto flex max-w-3xl gap-1 overflow-x-auto px-4 pb-3 pt-3" aria-label="Admin sections">
+        <nav className="no-scrollbar mx-auto flex max-w-3xl gap-1 overflow-x-auto px-4 pb-2 pt-2" aria-label="Admin sections">
           {TABS.map((t) => (
             <button
               key={t.key}
               type="button"
               onClick={() => setTab(t.key)}
               aria-current={tab === t.key ? "page" : undefined}
-              className={`h-9 shrink-0 rounded-full px-4 text-sm font-semibold transition ${
-                tab === t.key ? "bg-night text-white" : "text-night/60 hover:bg-surface"
+              className={`h-8 shrink-0 rounded-lg px-3 text-[13px] font-semibold transition ${
+                tab === t.key ? "bg-leaf text-white" : "text-night/60 hover:bg-surface"
               }`}
             >
               {t.label}

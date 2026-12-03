@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import CatalogSettings from "@/components/CatalogSettings";
 import PhotoPicker from "@/components/PhotoPicker";
 import { fetchSettings, saveSetting, type Settings } from "@/lib/api";
 
@@ -126,6 +127,8 @@ export default function SettingsManager() {
           Menu prices already include GST (don&apos;t add tax at checkout)
         </label>
       </Section>
+
+      <CatalogSettings />
     </div>
   );
 }
