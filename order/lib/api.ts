@@ -493,29 +493,53 @@ export async function openReceipt(proofId: string): Promise<boolean> {
   return true;
 }
 
-// Phone photos are several MB; they're shrunk in the browser before upload.
-// Two copies: the full photo (max 1200px) and a small one (max 480px) for
-// product grids and lists, so a 400-item grocery page stays light on phones.
-const FULL_SIDE = 1200;
-const SMALL_SIDE = 480;
+// Phone photos are several MB; they're shrunk in the browser before upload,
+// to a byte budget rather than just a size: the full photo stays under 20 KB
+// and the small copy (product grids and lists) under 8 KB. Quality steps down
+// first; if that isn't enough the photo gets smaller, never blurrier than ~50%.
+// The server refuses anything over PHOTO_MAX_BYTES.
+export const PHOTO_MAX_BYTES = 20_000;
+const FULL = { side: 900, bytes: PHOTO_MAX_BYTES };
+const SMALL = { side: 400, bytes: 8_000 };
+const QUALITIES = [0.8, 0.7, 0.6, 0.5];
+const MIN_SIDE = 160;
+// Only at the smallest size: busy square photos can need these for the 8 KB copy.
+const LAST_RESORT = [0.4, 0.3, 0.2];
 
 function encode(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 }
 
-async function resize(bitmap: ImageBitmap, maxSide: number): Promise<Blob> {
-  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  // Safari can't encode WebP and quietly hands back a PNG — several MB for a
-  // photo — so anything that isn't WebP is re-encoded as JPEG.
-  const webp = await encode(canvas, "image/webp", 0.82);
+/** WebP where the browser can encode it; Safari quietly hands back a PNG instead, so JPEG there. */
+async function encodeSmall(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+  const webp = await encode(canvas, "image/webp", quality);
   if (webp && webp.type === "image/webp") return webp;
-  const jpeg = await encode(canvas, "image/jpeg", 0.85);
+  const jpeg = await encode(canvas, "image/jpeg", quality);
   if (!jpeg) throw new Error("Couldn't process photo.");
   return jpeg;
+}
+
+async function shrink(bitmap: ImageBitmap, target: { side: number; bytes: number }): Promise<Blob> {
+  let side = Math.min(target.side, Math.max(bitmap.width, bitmap.height));
+  for (;;) {
+    const scale = side / Math.max(bitmap.width, bitmap.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    for (const q of QUALITIES) {
+      const blob = await encodeSmall(canvas, q);
+      if (blob.size <= target.bytes) return blob;
+    }
+    if (side <= MIN_SIDE) {
+      for (const q of LAST_RESORT) {
+        const blob = await encodeSmall(canvas, q);
+        if (blob.size <= target.bytes) return blob;
+      }
+      throw new Error("Couldn't make the photo small enough.");
+    }
+    side = Math.max(MIN_SIDE, Math.round(side * 0.8));
+  }
 }
 
 export async function uploadMenuImage(file: File): Promise<Result<{ url: string }>> {
@@ -526,8 +550,8 @@ export async function uploadMenuImage(file: File): Promise<Result<{ url: string 
   try {
     // Turn the photo upright using its camera orientation.
     const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-    full = await resize(bitmap, FULL_SIDE);
-    small = await resize(bitmap, SMALL_SIDE);
+    full = await shrink(bitmap, FULL);
+    small = await shrink(bitmap, SMALL);
     bitmap.close();
   } catch {
     return { ok: false, error: "Couldn't read that photo — try a JPG or PNG." };
