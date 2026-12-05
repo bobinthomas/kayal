@@ -12,11 +12,25 @@ export interface StockSettings {
   soonDays: number;
   /** Low-stock level for items without their own. */
   lowStockDefault: number;
-  /** Hour (Sydney time, 0–23) the daily expiry alert goes out. */
+  /** Hour (Sydney time, 0–23) the daily alert goes out. */
   alertHour: number;
+  /** Where the daily alert email goes; empty = the restaurant email. */
+  alertEmails: string[];
+  /** Include expired / expiring stock in the daily alert. */
+  expiryAlerts: boolean;
+  /** Include low and sold-out stock in the daily alert. */
+  lowStockAlerts: boolean;
 }
 
-export const STOCK_DEFAULTS: StockSettings = { urgentDays: 7, soonDays: 30, lowStockDefault: 3, alertHour: 8 };
+export const STOCK_DEFAULTS: StockSettings = {
+  urgentDays: 7,
+  soonDays: 30,
+  lowStockDefault: 3,
+  alertHour: 8,
+  alertEmails: [],
+  expiryAlerts: true,
+  lowStockAlerts: true,
+};
 
 export async function stockSettings(db: D1Database): Promise<StockSettings> {
   return { ...STOCK_DEFAULTS, ...(await getSetting<Partial<StockSettings>>(db, "stock", {})) };

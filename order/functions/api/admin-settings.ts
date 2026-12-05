@@ -74,7 +74,12 @@ const SANITIZE: Record<string, (v: Raw) => object | string> = {
     const alertHour = int(v.alertHour, 0, 23);
     if ([urgentDays, soonDays, lowStockDefault, alertHour].some(Number.isNaN)) return "Check the stock settings.";
     if (soonDays < urgentDays) return '"Soon" must be at least as many days as "urgent".';
-    return { urgentDays, soonDays, lowStockDefault, alertHour };
+    const list = Array.isArray(v.alertEmails) ? v.alertEmails : [];
+    if (list.length > 5) return "Add at most 5 alert emails.";
+    const alertEmails = [...new Set(list.map((e) => str(e, 200).toLowerCase()).filter(Boolean))];
+    const bad = alertEmails.find((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+    if (bad) return `"${bad}" is not an email address.`;
+    return { urgentDays, soonDays, lowStockDefault, alertHour, alertEmails, expiryAlerts: v.expiryAlerts !== false, lowStockAlerts: v.lowStockAlerts !== false };
   },
 };
 

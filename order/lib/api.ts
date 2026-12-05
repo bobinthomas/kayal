@@ -337,8 +337,25 @@ export type AdminMenuItem = {
   batches: StockBatch[];
 };
 export type StockBatch = { id: string; qty: number; qty_received: number; expiry_date: string; received_at: string; note: string | null };
-export type StockSettings = { urgentDays: number; soonDays: number; lowStockDefault: number; alertHour: number };
-export const STOCK_DEFAULTS: StockSettings = { urgentDays: 7, soonDays: 30, lowStockDefault: 3, alertHour: 8 };
+export type StockSettings = {
+  urgentDays: number;
+  soonDays: number;
+  lowStockDefault: number;
+  alertHour: number;
+  /** Where the daily alert email goes; empty = the restaurant email. */
+  alertEmails: string[];
+  expiryAlerts: boolean;
+  lowStockAlerts: boolean;
+};
+export const STOCK_DEFAULTS: StockSettings = {
+  urgentDays: 7,
+  soonDays: 30,
+  lowStockDefault: 3,
+  alertHour: 8,
+  alertEmails: [],
+  expiryAlerts: true,
+  lowStockAlerts: true,
+};
 /** A delivery: how many, and when they expire (YYYY-MM-DD). */
 export type StockIn = { qty: number; expiryDate: string; note?: string };
 
@@ -590,7 +607,7 @@ export async function fetchInsights(days: number): Promise<Result<Insights>> {
 }
 
 export type AlertLog = { channel: string; status: string; detail: string | null; created_at: string };
-export async function fetchAlerts(): Promise<Result<{ whatsappReady: boolean; emailReady: boolean; logs: AlertLog[] }>> {
+export async function fetchAlerts(): Promise<Result<{ whatsappReady: boolean; emailReady: boolean; emailTo: string[]; logs: AlertLog[] }>> {
   return parse(await fetch("/api/admin-alerts", { headers: adminHeaders() }));
 }
 export const alertAction = (action: "send" | "test") =>

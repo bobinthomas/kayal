@@ -113,11 +113,42 @@ export default function SettingsManager() {
         </Labeled>
       </Section>
 
-      <Section title="Grocery stock & expiry alerts" onSave={() => saveSetting("stock", s.stock)}>
-        <p className="text-ink/60">
-          Used by the Menu tab badges, the Insights tab and the daily WhatsApp/email alert (sent when anything is expired or within the
-          urgent window).
-        </p>
+      <Section title="Grocery stock & alerts" onSave={() => saveSetting("stock", s.stock)}>
+        <p className="text-ink/60">Used by the Menu tab badges, the Insights tab and the daily alert email.</p>
+        <fieldset className="space-y-2 rounded-xl border border-leaf/15 p-3">
+          <legend className="px-1 font-semibold text-night">Daily alert</legend>
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={s.stock.expiryAlerts}
+              onChange={(e) => set("stock", { expiryAlerts: e.target.checked })}
+              className="mt-0.5 h-4 w-4 accent-leaf"
+            />
+            <span>
+              Expiry alerts <span className="text-ink/60">— expired stock and anything expiring within the urgent window</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={s.stock.lowStockAlerts}
+              onChange={(e) => set("stock", { lowStockAlerts: e.target.checked })}
+              className="mt-0.5 h-4 w-4 accent-leaf"
+            />
+            <span>
+              Low stock alerts <span className="text-ink/60">— items at or below their low-stock level, and sold out</span>
+            </span>
+          </label>
+          <AlertEmails
+            value={s.stock.alertEmails}
+            fallback={s.restaurant.email || "hello@kayal.com.au"}
+            onChange={(alertEmails) => set("stock", { alertEmails })}
+          />
+          <p className="text-ink/60">
+            Sent once a day at the alert time below, only when there is something to report. Test it from Insights → Send today&apos;s alert
+            now.
+          </p>
+        </fieldset>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Labeled label="Urgent: within (days)">
             <input inputMode="numeric" value={s.stock.urgentDays} onChange={(e) => set("stock", { urgentDays: parseInt(e.target.value || "0", 10) })} className={field} />
@@ -162,6 +193,26 @@ export default function SettingsManager() {
 
       <CatalogSettings />
     </div>
+  );
+}
+
+/** Alert email addresses, one per line or comma-separated; the typed text is kept as is while editing. */
+function AlertEmails({ value, fallback, onChange }: { value: string[]; fallback: string; onChange: (v: string[]) => void }) {
+  const [text, setText] = useState(value.join("\n"));
+  return (
+    <Labeled label="Send alert emails to (up to 5)">
+      <textarea
+        rows={2}
+        value={text}
+        placeholder={fallback}
+        onChange={(e) => {
+          setText(e.target.value);
+          onChange(e.target.value.split(/[\s,;]+/).filter(Boolean));
+        }}
+        className={field}
+      />
+      <span className="block text-[12px] text-ink/60">Leave empty to use the restaurant email ({fallback}).</span>
+    </Labeled>
   );
 }
 

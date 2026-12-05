@@ -481,7 +481,7 @@ function NotMoving({ notMoving }: { notMoving: Insights["notMoving"] }) {
 }
 
 function AlertsPanel() {
-  const [info, setInfo] = useState<{ whatsappReady: boolean; emailReady: boolean; logs: AlertLog[] } | null>(null);
+  const [info, setInfo] = useState<{ whatsappReady: boolean; emailReady: boolean; emailTo: string[]; logs: AlertLog[] } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
@@ -505,20 +505,33 @@ function AlertsPanel() {
   };
 
   return (
-    <Card title="Daily expiry alert" hint="WhatsApp (CallMeBot) and email, once a day at the hour set in Settings, when anything is expired or due soon.">
+    <Card title="Daily stock alert" hint="Expiry and low-stock alerts by email, once a day at the time set in Settings, only when there is something to report.">
       {info && (
         <p className="mb-2 text-[13px]">
-          WhatsApp: {info.whatsappReady ? <span className="font-semibold text-leaf">ready</span> : <span className="font-semibold text-chilli">not set up</span>} · Email:{" "}
-          {info.emailReady ? <span className="font-semibold text-leaf">ready</span> : <span className="font-semibold text-chilli">not set up</span>}
+          Email:{" "}
+          {info.emailReady ? (
+            <span className="font-semibold text-leaf">{info.emailTo.join(", ")}</span>
+          ) : (
+            <span className="font-semibold text-chilli">not set up</span>
+          )}
+          {info.whatsappReady ? (
+            <>
+              {" "}
+              · WhatsApp: <span className="font-semibold text-leaf">ready</span>
+            </>
+          ) : null}
+          <span className="block text-muted">Change the recipients and alert types in Settings → Grocery stock.</span>
         </p>
       )}
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy} onClick={() => run("send")} className="h-9 rounded-lg bg-leaf px-3 font-semibold text-white disabled:opacity-50">
           Send today&apos;s alert now
         </button>
-        <button type="button" disabled={busy} onClick={() => run("test")} className="h-9 rounded-lg border border-line px-3 font-semibold text-night disabled:opacity-50">
-          Send test WhatsApp
-        </button>
+        {info?.whatsappReady && (
+          <button type="button" disabled={busy} onClick={() => run("test")} className="h-9 rounded-lg border border-line px-3 font-semibold text-night disabled:opacity-50">
+            Send test WhatsApp
+          </button>
+        )}
       </div>
       {note && <p className="mt-2 font-medium text-night">{note}</p>}
       {info && info.logs.length > 0 && (
