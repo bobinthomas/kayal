@@ -126,6 +126,8 @@ export default function MenuManager() {
   const viewMatch = (i: AdminMenuItem) => {
     if (!grocery) return !noPhoto || !i.image_url;
     if (view === "todo") return !!i.needs_setup;
+    // All items includes the ones still to set up (badged); other views are on-sale stock only.
+    if (view === "all") return true;
     if (i.needs_setup) return false;
     if (view === "expiring") return expiryLevel(nextExpiry(i), stockSettings) !== "ok";
     if (view === "low") return isLow(i, stockSettings);
@@ -141,7 +143,7 @@ export default function MenuManager() {
     (!catFilter || i.category_id === catFilter) &&
     viewMatch(i);
   // "To complete" lists the stock-list items that are still hidden.
-  const listed = inSection.filter((i) => (view === "todo" ? i.needs_setup : i.listed) && matches(i));
+  const listed = inSection.filter((i) => (view === "todo" ? i.needs_setup : i.listed || (view === "all" && i.needs_setup)) && matches(i));
   // Catalog dishes come from the main site and are picked in the add sheet;
   // hidden items added here get their own group so they can be shown again.
   const catalogHidden = inSection.filter((i) => !i.listed && !i.id.startsWith("custom-"));
@@ -180,7 +182,7 @@ export default function MenuManager() {
                 active ? "border-leaf font-bold text-leaf" : "border-transparent font-medium text-muted"
               }`}
             >
-              {TAB_LABEL[s]} ({items.filter((i) => i.section === s && i.listed).length})
+              {TAB_LABEL[s]} ({items.filter((i) => i.section === s && (i.listed || i.needs_setup)).length})
             </button>
           );
         })}
