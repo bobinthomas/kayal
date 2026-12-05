@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import CatalogSettings from "@/components/CatalogSettings";
 import PhotoPicker from "@/components/PhotoPicker";
-import { fetchSettings, saveSetting, type Settings } from "@/lib/api";
+import { fetchSettings, saveSetting, STOCK_DEFAULTS, type Settings } from "@/lib/api";
 
 const field = "w-full rounded-xl border border-leaf/25 bg-white px-3 py-2";
 
@@ -13,7 +13,7 @@ export default function SettingsManager() {
 
   const load = useCallback(async () => {
     const r = await fetchSettings();
-    if (r.ok) setS(r.settings);
+    if (r.ok) setS({ ...r.settings, stock: { ...STOCK_DEFAULTS, ...r.settings.stock } });
     else setError(r.error);
   }, []);
 
@@ -111,6 +111,38 @@ export default function SettingsManager() {
             className={`${field} sm:w-32`}
           />
         </Labeled>
+      </Section>
+
+      <Section title="Grocery stock & expiry alerts" onSave={() => saveSetting("stock", s.stock)}>
+        <p className="text-ink/60">
+          Used by the Menu tab badges, the Insights tab and the daily WhatsApp/email alert (sent when anything is expired or within the
+          urgent window).
+        </p>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Labeled label="Urgent: within (days)">
+            <input inputMode="numeric" value={s.stock.urgentDays} onChange={(e) => set("stock", { urgentDays: parseInt(e.target.value || "0", 10) })} className={field} />
+          </Labeled>
+          <Labeled label="Soon: within (days)">
+            <input inputMode="numeric" value={s.stock.soonDays} onChange={(e) => set("stock", { soonDays: parseInt(e.target.value || "0", 10) })} className={field} />
+          </Labeled>
+          <Labeled label="Low stock at (default)">
+            <input
+              inputMode="decimal"
+              value={s.stock.lowStockDefault}
+              onChange={(e) => set("stock", { lowStockDefault: parseFloat(e.target.value || "0") })}
+              className={field}
+            />
+          </Labeled>
+          <Labeled label="Alert time (Sydney)">
+            <select value={s.stock.alertHour} onChange={(e) => set("stock", { alertHour: parseInt(e.target.value, 10) })} className={field}>
+              {Array.from({ length: 24 }, (_, h) => (
+                <option key={h} value={h}>
+                  {h === 0 ? "12 am" : h < 12 ? `${h} am` : h === 12 ? "12 pm" : `${h - 12} pm`}
+                </option>
+              ))}
+            </select>
+          </Labeled>
+        </div>
       </Section>
 
       <Section title="Tax" onSave={() => saveSetting("tax", s.tax)}>

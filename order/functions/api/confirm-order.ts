@@ -12,6 +12,7 @@
  */
 import { checkAdminAuth, type AdminEnv } from "./_auth";
 import { notifyOrder, type NotifyEnv } from "./_notify";
+import { deductForOrder } from "./_stock";
 import { json, lineTotal, priceOrder, type OrderItem, type OrderRow, type Section } from "./_util";
 
 interface Env extends AdminEnv, NotifyEnv {}
@@ -95,7 +96,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const note = (b.note ?? "").trim().slice(0, 500) || null;
   const changed = JSON.stringify(items) !== order.items_json || fee !== order.fee_cents;
 
-  await env.DB.prepare(
+  const result = await env.DB.prepare(
     `UPDATE orders SET
        original_items_json = ?, original_total_cents = ?,
        items_json = ?, subtotal_cents = ?, discount_cents = ?, fee_cents = ?, tax_cents = ?, total_cents = ?,
@@ -115,6 +116,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       order.id,
     )
     .run();
+  // Confirmed = leaving the shop: take groceries off stock, earliest expiry first.
+  // (Only when this request did the confirming, so a double click can't take twice.)
+  if (result.meta.changes) await deductForOrder(env.DB, order.id, items);
 
   const updated = await env.DB.prepare(`SELECT * FROM orders WHERE id = ?`).bind(order.id).first<OrderRow>();
   if (updated) await notifyOrder(env, updated, "confirmed", new URL(request.url).origin);

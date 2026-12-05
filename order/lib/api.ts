@@ -328,7 +328,38 @@ export type AdminMenuItem = {
   pickup_only: number;
   available_days: string | null;
   cutoff: string | null;
+  aisle: string | null;
+  rack: string | null;
+  low_stock_at: number | null;
+  /** 1 = from the stock list, waiting for its aisle walk (hidden). */
+  needs_setup: number;
+  /** Batches with stock left, earliest expiry first. */
+  batches: StockBatch[];
 };
+export type StockBatch = { id: string; qty: number; qty_received: number; expiry_date: string; received_at: string; note: string | null };
+export type StockSettings = { urgentDays: number; soonDays: number; lowStockDefault: number; alertHour: number };
+export const STOCK_DEFAULTS: StockSettings = { urgentDays: 7, soonDays: 30, lowStockDefault: 3, alertHour: 8 };
+/** A delivery: how many, and when they expire (YYYY-MM-DD). */
+export type StockIn = { qty: number; expiryDate: string; note?: string };
+
+/** Today in Sydney, YYYY-MM-DD (expiry dates are shop days). */
+export const shopToday = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+/** Whole days from today (Sydney) to a YYYY-MM-DD date; negative = past. */
+export const daysUntil = (date: string) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${shopToday()}T00:00:00Z`)) / 86400000);
+export type ExpiryLevel = "expired" | "urgent" | "soon" | "ok";
+export function expiryLevel(date: string | null | undefined, s: StockSettings): ExpiryLevel {
+  if (!date) return "ok";
+  const d = daysUntil(date);
+  return d < 0 ? "expired" : d <= s.urgentDays ? "urgent" : d <= s.soonDays ? "soon" : "ok";
+}
+/** "5 Dec 2026". */
+export const dateText = (d: string) =>
+  new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+export const stockOf = (i: { batches: StockBatch[] }) => Math.round(i.batches.reduce((s, b) => s + b.qty, 0) * 1000) / 1000;
+/** "Aisle 3 · Rack B", or "" when not set. */
+export const shelfText = (i: { aisle: string | null; rack: string | null }) =>
+  [i.aisle && `Aisle ${i.aisle}`, i.rack && `Rack ${i.rack}`].filter(Boolean).join(" · ");
 export type AdminCategory = { id: string; name: string; blurb: string | null; section: Section; sort: number };
 
 /** Item fields the admin can set (create sends them all, update only changes). */
@@ -345,6 +376,11 @@ export type ItemInput = {
   pickupOnly?: boolean;
   availableDays?: string[];
   cutoff?: string;
+  aisle?: string;
+  rack?: string;
+  lowStockAt?: number | null;
+  /** Groceries: a delivery to add with this save (required when creating). */
+  stock?: StockIn;
   /** Save even though an item with the same name and pack size exists. */
   allowDuplicate?: boolean;
 };
@@ -363,14 +399,14 @@ export type ImportSummary = {
 };
 
 export async function fetchAdminMenu(): Promise<
-  Result<{ categories: AdminCategory[]; items: AdminMenuItem[] }>
+  Result<{ categories: AdminCategory[]; items: AdminMenuItem[]; stockSettings: StockSettings }>
 > {
   return parse(await fetch("/api/admin-menu", { headers: adminHeaders() }));
 }
 
 export const menuAction = (
   body: {
-    action: "list" | "unlist" | "availability" | "popular" | "image" | "create" | "update" | "delete";
+    action: "list" | "unlist" | "availability" | "popular" | "image" | "create" | "update" | "delete" | "stock-add";
     id?: string;
     available?: boolean;
     popular?: boolean;
@@ -385,6 +421,10 @@ export const categoryAction = (body: {
   section: Section;
 }) => adminPost("/api/admin-menu", body) as Promise<Result<{ id?: string }>>;
 
+/** Set what's left in a batch (a recount, or 0 when expired stock is removed). */
+export const setBatchQty = (batchId: string, qty: number, reason: "adjust" | "expired") =>
+  adminPost("/api/admin-menu", { action: "stock-set", batchId, qty, reason });
+
 export const importGroceries = (rows: Record<string, string>[], format: "pos" | "template", dryRun: boolean) =>
   adminPost("/api/admin-menu", { action: "import", rows, format, dryRun }) as Promise<Result<ImportSummary>>;
 
@@ -397,6 +437,7 @@ export type Settings = {
   whatsapp: WhatsAppSettings;
   home: HomeScreen;
   delivery: { pickupEnabled: boolean; deliveryEnabled: boolean };
+  stock: StockSettings;
 };
 
 export async function fetchSettings(): Promise<Result<{ settings: Settings }>> {
@@ -489,3 +530,68 @@ export async function uploadMenuImage(file: File): Promise<Result<{ url: string 
 export function smallImage(url: string): string {
   return url.startsWith("/api/menu-image/") ? `${url}?size=small` : url;
 }
+
+// ---- insights & alerts ----
+
+export type InsightItem = {
+  id: string;
+  name: string;
+  unit: string | null;
+  category: string;
+  image_url: string | null;
+  aisle: string | null;
+  rack: string | null;
+  price_cents: number;
+};
+export type ExpiringRow = InsightItem & { batch_id: string; qty: number; expiry_date: string; value_cents: number };
+export type TopRow = {
+  id: string;
+  name: string;
+  unit: string | null;
+  section: Section;
+  category: string;
+  image_url: string | null;
+  qty: number;
+  revenue_cents: number;
+  orders: number;
+};
+export type Insights = {
+  today: string;
+  days: number;
+  settings: StockSettings;
+  expiring: { expired: ExpiringRow[]; urgent: ExpiringRow[]; soon: ExpiringRow[] };
+  stock: {
+    tracked: number;
+    groceries: number;
+    toSetUp: number;
+    valueCents: number;
+    low: (InsightItem & { stock: number; level: number })[];
+    out: (InsightItem & { stock: number })[];
+    missing: (InsightItem & { missing: string[] })[];
+  };
+  sales: {
+    revenue_cents: number;
+    orders: number;
+    average_cents: number;
+    today: { revenue: number; orders: number };
+    daily: { date: string; revenue_cents: number; orders: number }[];
+    bySection: Record<string, number>;
+    byCategory: { name: string; revenue_cents: number }[];
+  };
+  top: { byQty: TopRow[]; byRevenue: TopRow[] };
+  notMoving: {
+    d30: (InsightItem & { stock: number; last_sold: string | null; value_cents: number })[];
+    d60: (InsightItem & { stock: number; last_sold: string | null; value_cents: number })[];
+  };
+};
+
+export async function fetchInsights(days: number): Promise<Result<Insights>> {
+  return parse(await fetch(`/api/admin-insights?days=${days}`, { headers: adminHeaders() }));
+}
+
+export type AlertLog = { channel: string; status: string; detail: string | null; created_at: string };
+export async function fetchAlerts(): Promise<Result<{ whatsappReady: boolean; emailReady: boolean; logs: AlertLog[] }>> {
+  return parse(await fetch("/api/admin-alerts", { headers: adminHeaders() }));
+}
+export const alertAction = (action: "send" | "test") =>
+  adminPost("/api/admin-alerts", { action }) as Promise<Result<{ sent?: boolean; message?: string; counts?: string }>>;

@@ -53,6 +53,19 @@ It adds new dishes and updates names/prices/categories, keeps photos, sold-out f
 ## Menu (dashboard → Menu tab)
 The storefront shows only items the admin has added. The full catalog (seeded from `content/menu.json`) starts hidden; in Restaurant or Specials, "+ Add Item" offers "From the menu catalog" to show a dish, or the form to add a custom one (shown as soon as it's created). Catalog items can be edited, marked sold out or hidden; custom items can also be deleted (••• → Delete, tap twice). Orders for hidden or sold-out items are rejected server-side.
 
+## Grocery stock (Menu → Groceries)
+Migration `0008_stock.sql`. Each grocery item has an aisle, a rack, an optional low-stock level, and stock held in `stock_batches` (one per delivery, each with a required expiry date). Every change is logged in `stock_moves`. A new grocery item cannot be saved without a quantity and an expiry date. Items imported from the stock list (template column `needs_setup=yes`) stay hidden under View → "To complete" until they have stock, an aisle or rack, and a price; saving one that has all of these puts it on sale. Confirming an order takes stock from the batch that expires first (expired batches are used last); declining a confirmed order puts it back (`functions/api/_stock.ts`). When the last batch runs out, the item is marked sold out.
+
+## Insights (dashboard → Insights tab)
+`functions/api/admin-insights.ts` covers: expired / expiring stock (urgent and soon windows from Settings → Grocery stock), low and out-of-stock items, groceries missing stock, shelf or photo, sales for 7/30/90 days (daily revenue, restaurant vs groceries, top sellers, by category), items not moving for 30/60 days, and stock value. Sales are online orders with status confirmed, payment_received, ready or completed. Sales at the till are not included.
+
+## Expiry alerts (WhatsApp via CallMeBot + email)
+`functions/api/admin-alerts.ts` builds the daily list of expired and urgent items. It sends the list by WhatsApp (CallMeBot: free and unofficial; it only messages the number that registered the key) and by email (Resend). Pages has no cron, so the Worker in `alerts-worker/` calls it every hour with `X-Cron-Token`. The endpoint sends only at the hour set in Settings (Sydney time) and at most once a day. Secrets:
+- Pages: `CALLMEBOT_PHONE`, `CALLMEBOT_APIKEY` and `CRON_TOKEN`, each set with `npx wrangler pages secret put <NAME> --project-name=kayal-order`.
+- Worker: `CRON_TOKEN`, set with `npx wrangler secret put CRON_TOKEN --config alerts-worker/wrangler.toml`.
+
+Deploy the Worker with `npx wrangler deploy --config alerts-worker/wrangler.toml`. The Insights tab has buttons to send a test WhatsApp and to send today's alert now.
+
 ## Delivery (dashboard → Delivery tab)
 Each area has a name, the suburbs/postcodes it covers (admin reference), a fee, a free-delivery threshold (fee waived when the subtotal reaches it; 0 = never free), an optional time estimate, and a show/hide toggle. Fee logic: `deliveryFee()` in `functions/api/_util.ts` (server, authoritative) mirrored in `lib/api.ts` for the checkout preview. Delivery and pickup can each be switched off here.
 

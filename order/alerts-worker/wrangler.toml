@@ -1,0 +1,16 @@
+# Hourly trigger for the daily expiry alert. Pages projects can't run on a
+# schedule, so this tiny Worker calls the site's /api/admin-alerts endpoint;
+# the endpoint decides whether it's the alert hour (Settings) and sends.
+#   Deploy:  npx wrangler deploy --config alerts-worker/wrangler.toml
+#   Secret:  npx wrangler secret put CRON_TOKEN --config alerts-worker/wrangler.toml
+#            (the same value as the Pages secret CRON_TOKEN)
+name = "kayal-order-alerts"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+workers_dev = false
+
+[triggers]
+crons = ["5 * * * *"]
+
+[vars]
+SITE_URL = "https://order.kayal.com.au"

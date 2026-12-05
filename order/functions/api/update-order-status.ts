@@ -3,6 +3,7 @@
  * TRANSITIONS, then notifies the customer. Payment verification goes through
  * verify-payment.ts so proofs and status stay in step.
  */
+import { restoreForOrder } from "./_stock";
 import { checkAdminAuth, type AdminEnv } from "./_auth";
 import { notifyOrder, type NotifyEnv, type OrderEvent } from "./_notify";
 import { json, STATUSES, TRANSITIONS, type OrderRow, type OrderStatus } from "./_util";
@@ -43,6 +44,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   await env.DB.prepare(`UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ?`)
     .bind(next, order.id)
     .run();
+  // Declined after confirming: the groceries go back on the shelf.
+  if (next === "declined") await restoreForOrder(env.DB, order.id);
 
   const event = EVENT_FOR[next];
   if (event) await notifyOrder(env, { ...order, status: next }, event, new URL(request.url).origin);

@@ -4,15 +4,26 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import PhotoPicker from "@/components/PhotoPicker";
 import {
   categoryAction,
+  dateText,
+  daysUntil,
+  expiryLevel,
   fetchAdminMenu,
   menuAction,
   money,
+  setBatchQty,
+  shelfText,
+  shopToday,
+  STOCK_DEFAULTS,
+  stockOf,
   type AdminCategory,
   type AdminMenuItem,
   type DuplicateItem,
+  type ExpiryLevel,
   type ItemInput,
   type Result,
   type Section,
+  type StockBatch,
+  type StockSettings,
 } from "@/lib/api";
 
 /**
@@ -36,6 +47,17 @@ type Act = (p: Promise<SaveResult>) => Promise<boolean>;
 /** Creates a category in the current section; an existing one with that name is reused. */
 type CreateCategory = (name: string) => Promise<{ id: string; note?: string } | { error: string }>;
 type Sheet = { mode: "add" } | { mode: "edit"; item: AdminMenuItem } | null;
+/** Grocery list views. */
+type View = "all" | "todo" | "expiring" | "low" | "nophoto";
+
+const EXPIRY_STYLE: Record<ExpiryLevel, string> = {
+  expired: "bg-chilli text-white",
+  urgent: "bg-chilli/10 text-chilli",
+  soon: "bg-turmeric/15 text-[#8a5a00]",
+  ok: "text-muted",
+};
+const nextExpiry = (i: AdminMenuItem) => i.batches[0]?.expiry_date ?? null;
+const isLow = (i: AdminMenuItem, s: StockSettings) => i.batches.length > 0 && stockOf(i) <= (i.low_stock_at ?? s.lowStockDefault);
 
 export default function MenuManager() {
   const [cats, setCats] = useState<AdminCategory[]>([]);
@@ -45,6 +67,8 @@ export default function MenuManager() {
   const [query, setQuery] = useState("");
   const [catFilter, setCatFilter] = useState("");
   const [noPhoto, setNoPhoto] = useState(false);
+  const [view, setView] = useState<View>("all");
+  const [stockSettings, setStockSettings] = useState<StockSettings>(STOCK_DEFAULTS);
   const [msg, setMsg] = useState<string | null>(null);
   const [sheet, setSheet] = useState<Sheet>(null);
 
@@ -53,6 +77,9 @@ export default function MenuManager() {
     if (r.ok) {
       setCats(r.categories);
       setItems(r.items);
+      if (r.stockSettings) setStockSettings(r.stockSettings);
+      // Keep an open edit sheet in step (stock changes made inside it).
+      setSheet((sh) => (sh?.mode === "edit" ? { mode: "edit", item: r.items.find((i) => i.id === sh.item.id) ?? sh.item } : sh));
     } else setMsg(r.error);
     setLoaded(true);
   }, []);
@@ -95,24 +122,46 @@ export default function MenuManager() {
   const sectionCats = cats.filter((c) => c.section === section);
   const inSection = items.filter((i) => i.section === section);
   const q = query.trim().toLowerCase();
+  const grocery = section === "grocery";
+  const viewMatch = (i: AdminMenuItem) => {
+    if (!grocery) return !noPhoto || !i.image_url;
+    if (view === "todo") return !!i.needs_setup;
+    if (i.needs_setup) return false;
+    if (view === "expiring") return expiryLevel(nextExpiry(i), stockSettings) !== "ok";
+    if (view === "low") return isLow(i, stockSettings);
+    if (view === "nophoto") return !i.image_url;
+    return true;
+  };
   const matches = (i: AdminMenuItem) =>
-    (!q || i.name.toLowerCase().includes(q) || (i.sku ?? "").toLowerCase().includes(q)) &&
+    (!q ||
+      i.name.toLowerCase().includes(q) ||
+      (i.sku ?? "").toLowerCase().includes(q) ||
+      // "a3" or "aisle 3" finds what's on that aisle.
+      shelfText(i).toLowerCase().replace(/isle |ack /g, "").replace(/ · /g, " ").includes(q.replace(/isle |ack /g, ""))) &&
     (!catFilter || i.category_id === catFilter) &&
-    (!noPhoto || !i.image_url);
-  const listed = inSection.filter((i) => i.listed && matches(i));
+    viewMatch(i);
+  // "To complete" lists the stock-list items that are still hidden.
+  const listed = inSection.filter((i) => (view === "todo" ? i.needs_setup : i.listed) && matches(i));
   // Catalog dishes come from the main site and are picked in the add sheet;
   // hidden items added here get their own group so they can be shown again.
   const catalogHidden = inSection.filter((i) => !i.listed && !i.id.startsWith("custom-"));
-  const ownHidden = inSection.filter((i) => !i.listed && i.id.startsWith("custom-") && matches(i));
+  const ownHidden = view === "todo" ? [] : inSection.filter((i) => !i.listed && !i.needs_setup && i.id.startsWith("custom-") && matches(i));
   const missingPhotos = inSection.filter((i) => i.listed && !i.image_url).length;
+  const counts = {
+    todo: inSection.filter((i) => i.needs_setup).length,
+    expiring: inSection.filter((i) => i.listed && expiryLevel(nextExpiry(i), stockSettings) !== "ok").length,
+    low: inSection.filter((i) => i.listed && isLow(i, stockSettings)).length,
+    nophoto: missingPhotos,
+  };
   const catName = (id: string) => cats.find((c) => c.id === id)?.name ?? "";
-  const filtering = !!(q || catFilter || noPhoto);
+  const filtering = !!(q || catFilter || noPhoto || view !== "all");
 
   function switchSection(s: Section) {
     setSection(s);
     setQuery("");
     setCatFilter("");
     setNoPhoto(false);
+    setView("all");
     setMsg(null);
   }
 
@@ -163,12 +212,37 @@ export default function MenuManager() {
               </option>
             ))}
           </select>
-          <label className="flex shrink-0 items-center gap-2 text-night">
-            <input type="checkbox" checked={noPhoto} onChange={(e) => setNoPhoto(e.target.checked)} className="h-4 w-4 accent-leaf" />
-            No photo only
-          </label>
+          {grocery ? (
+            <select
+              value={view}
+              onChange={(e) => setView(e.target.value as View)}
+              aria-label="Show"
+              className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-white px-3 text-night"
+            >
+              <option value="all">All items</option>
+              <option value="todo">To complete ({counts.todo})</option>
+              <option value="expiring">Expiring ({counts.expiring})</option>
+              <option value="low">Low stock ({counts.low})</option>
+              <option value="nophoto">No photo ({counts.nophoto})</option>
+            </select>
+          ) : (
+            <label className="flex shrink-0 items-center gap-2 text-night">
+              <input type="checkbox" checked={noPhoto} onChange={(e) => setNoPhoto(e.target.checked)} className="h-4 w-4 accent-leaf" />
+              No photo only
+            </label>
+          )}
         </div>
-        {missingPhotos > 0 && !noPhoto && (
+        {grocery && counts.todo > 0 && view === "all" && (
+          <button type="button" onClick={() => setView("todo")} className="block w-full rounded-lg bg-turmeric/15 px-3 py-2 text-left text-[13px] font-medium text-[#8a5a00]">
+            {counts.todo} items from the stock list still need quantity, expiry and shelf — tap to start
+          </button>
+        )}
+        {grocery && view === "todo" && (
+          <p className="text-[13px] text-muted">
+            At each shelf: tap the item, add the photo, quantity, expiry date and aisle/rack, then Save. It goes on sale once it has all of them.
+          </p>
+        )}
+        {!grocery && missingPhotos > 0 && !noPhoto && (
           <button type="button" onClick={() => setNoPhoto(true)} className="text-[13px] text-muted underline underline-offset-2">
             {missingPhotos} {missingPhotos === 1 ? "item has" : "items have"} no photo
           </button>
@@ -191,7 +265,7 @@ export default function MenuManager() {
             </h3>
             <ul className="space-y-2">
               {group.map((i) => (
-                <ItemCard key={i.id} item={i} catName={catName(i.category_id)} act={act} onEdit={() => setSheet({ mode: "edit", item: i })} />
+                <ItemCard key={i.id} item={i} catName={catName(i.category_id)} settings={stockSettings} act={act} onEdit={() => setSheet({ mode: "edit", item: i })} />
               ))}
             </ul>
           </section>
@@ -204,7 +278,7 @@ export default function MenuManager() {
           <p className="mb-2 mt-0.5 text-[13px] text-muted">Show one again from its ••• menu.</p>
           <ul className="space-y-2">
             {ownHidden.map((i) => (
-              <ItemCard key={i.id} item={i} catName={catName(i.category_id)} act={act} onEdit={() => setSheet({ mode: "edit", item: i })} />
+              <ItemCard key={i.id} item={i} catName={catName(i.category_id)} settings={stockSettings} act={act} onEdit={() => setSheet({ mode: "edit", item: i })} />
             ))}
           </ul>
         </section>
@@ -225,6 +299,7 @@ export default function MenuManager() {
               key={section}
               section={section}
               cats={sectionCats}
+              settings={stockSettings}
               submitLabel="+ Add Item"
               top={section !== "grocery" && catalogHidden.length > 0 ? <CatalogPicker items={catalogHidden} cats={sectionCats} act={act} /> : null}
               onCreateCategory={createCategory}
@@ -237,8 +312,10 @@ export default function MenuManager() {
               section={sheet.item.section}
               cats={sectionCats}
               item={sheet.item}
-              submitLabel="Save"
+              settings={stockSettings}
+              submitLabel={sheet.item.needs_setup ? "Save & put on sale" : "Save"}
               onCreateCategory={createCategory}
+              onBatch={(batchId, qty, reason) => act(setBatchQty(batchId, qty, reason))}
               onSubmit={async (v) => {
                 const r = await save(menuAction({ action: "update", id: sheet.item.id, ...v }));
                 if (r.ok) setSheet(null);
@@ -254,8 +331,25 @@ export default function MenuManager() {
 }
 
 /** One item: photo (tap to change), name and details (tap to edit), stock switch, star, ••• menu. */
-function ItemCard({ item, catName, act, onEdit }: { item: AdminMenuItem; catName: string; act: Act; onEdit: () => void }) {
+function ItemCard({
+  item,
+  catName,
+  settings,
+  act,
+  onEdit,
+}: {
+  item: AdminMenuItem;
+  catName: string;
+  settings: StockSettings;
+  act: Act;
+  onEdit: () => void;
+}) {
   const popular = item.tags.includes("popular");
+  const grocery = item.section === "grocery";
+  const expiry = nextExpiry(item);
+  const level = expiryLevel(expiry, settings);
+  const qty = stockOf(item);
+  const shelf = shelfText(item);
   const meta = [
     money(item.price_cents),
     item.unit,
@@ -272,6 +366,21 @@ function ItemCard({ item, catName, act, onEdit }: { item: AdminMenuItem; catName
       <button type="button" onClick={onEdit} className="min-w-0 flex-1 text-left">
         <p className="line-clamp-2 font-semibold leading-snug text-night">{item.name}</p>
         <p className="mt-0.5 truncate text-[13px] text-muted">{meta}</p>
+        {grocery && (
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] leading-none">
+            {item.needs_setup ? <span className="rounded bg-turmeric/15 px-1.5 py-1 font-semibold text-[#8a5a00]">To set up</span> : null}
+            {shelf && <span className="text-night/70">{shelf}</span>}
+            {item.batches.length > 0 && (
+              <span className={isLow(item, settings) ? "font-semibold text-chilli" : "text-night/70"}>{qty} in stock</span>
+            )}
+            {expiry && (
+              <span className={`rounded px-1.5 py-1 font-medium ${EXPIRY_STYLE[level]}`}>
+                {level === "expired" ? "Expired " : "Exp "}
+                {dateText(expiry)}
+              </span>
+            )}
+          </p>
+        )}
       </button>
       <Switch
         on={!!item.available}
@@ -472,19 +581,23 @@ function ItemForm({
   section,
   cats,
   item,
+  settings,
   submitLabel,
   top,
   onSubmit,
   onCreateCategory,
+  onBatch,
   onCancel,
 }: {
   section: Section;
   cats: AdminCategory[];
   item?: AdminMenuItem;
+  settings: StockSettings;
   submitLabel: string;
   top?: ReactNode;
   onSubmit: (v: ItemInput) => Promise<SaveResult>;
   onCreateCategory: CreateCategory;
+  onBatch?: (batchId: string, qty: number, reason: "adjust" | "expired") => Promise<boolean>;
   onCancel: () => void;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -505,6 +618,14 @@ function ItemForm({
   const [days, setDays] = useState<string[]>(item?.available_days?.split(",") ?? (section === "specials" ? ["sat", "sun"] : []));
   const [cutDay, setCutDay] = useState(item?.cutoff?.split(" ")[0] ?? "");
   const [cutTime, setCutTime] = useState(item?.cutoff?.split(" ")[1] ?? "18:00");
+  const [aisle, setAisle] = useState(item?.aisle ?? "");
+  const [rack, setRack] = useState(item?.rack ?? "");
+  const [lowAt, setLowAt] = useState(item?.low_stock_at != null ? String(item.low_stock_at) : "");
+  // A delivery to add with this save. Required for a new grocery item, and
+  // for a stock-list item that has no stock yet.
+  const [qty, setQty] = useState("");
+  const [expiry, setExpiry] = useState("");
+  const stockRequired = section === "grocery" && (!item || item.batches.length === 0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** Editing: the category was changed and the admin hasn't confirmed the move yet. */
@@ -547,7 +668,19 @@ function ItemForm({
       imageUrl: image ?? "",
       tags: [...otherTags, ...(veg ? ["veg"] : []), ...(spicy ? ["spicy"] : [])],
     };
-    if (section === "grocery") Object.assign(v, { sku, unit, weightAdjusted: weighed });
+    if (section === "grocery") {
+      Object.assign(v, { sku, unit, weightAdjusted: weighed, aisle, rack });
+      const low = lowAt.trim() === "" ? null : parseFloat(lowAt);
+      if (low !== null && !(low >= 0)) return setError("Low-stock level must be a number.");
+      v.lowStockAt = low;
+      const n = parseFloat(qty);
+      if (qty.trim() || expiry || stockRequired) {
+        if (!(n > 0)) return setError("Enter how many are on the shelf.");
+        if (!expiry) return setError("Enter the expiry date (it's on the pack).");
+        if (daysUntil(expiry) < 0 && !window.confirm(`That date (${dateText(expiry)}) has already passed. Save it anyway?`)) return;
+        v.stock = { qty: n, expiryDate: expiry };
+      }
+    }
     if (section === "specials") Object.assign(v, { pickupOnly, availableDays: days, cutoff: cutDay ? `${cutDay} ${cutTime}` : "" });
     if (opts.allowDuplicate) v.allowDuplicate = true;
     setBusy(true);
@@ -573,6 +706,10 @@ function ItemForm({
       setSku("");
       setUnit("");
       setWeighed(false);
+      // Same shelf for the next product; new quantity and date.
+      setQty("");
+      setExpiry("");
+      setLowAt("");
       bodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     }
   }
@@ -721,6 +858,21 @@ function ItemForm({
           </label>
         )}
 
+        {section === "grocery" && (
+          <StockFields
+            item={item}
+            settings={settings}
+            required={stockRequired}
+            aisle={aisle}
+            rack={rack}
+            qty={qty}
+            expiry={expiry}
+            lowAt={lowAt}
+            set={{ aisle: setAisle, rack: setRack, qty: setQty, expiry: setExpiry, lowAt: setLowAt }}
+            onBatch={onBatch}
+          />
+        )}
+
         {section === "specials" && (
           <div className="space-y-3 rounded-lg bg-surface p-3">
             <div>
@@ -807,6 +959,154 @@ function ItemForm({
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Grocery stock in the form: shelf location, the batches on hand (recount or
+ * remove expired ones) and a new delivery (quantity + expiry date).
+ */
+function StockFields({
+  item,
+  settings,
+  required,
+  aisle,
+  rack,
+  qty,
+  expiry,
+  lowAt,
+  set,
+  onBatch,
+}: {
+  item?: AdminMenuItem;
+  settings: StockSettings;
+  required: boolean;
+  aisle: string;
+  rack: string;
+  qty: string;
+  expiry: string;
+  lowAt: string;
+  set: Record<"aisle" | "rack" | "qty" | "expiry" | "lowAt", (v: string) => void>;
+  onBatch?: (batchId: string, qty: number, reason: "adjust" | "expired") => Promise<boolean>;
+}) {
+  const [adding, setAdding] = useState(false);
+  const batches = item?.batches ?? [];
+  const showNew = required || adding || !!qty || !!expiry;
+  return (
+    <div className="space-y-3 rounded-xl border border-line p-3">
+      <p className="font-semibold text-night">Stock &amp; shelf</p>
+      <div className="grid grid-cols-2 gap-3">
+        <Labeled label="Aisle">
+          <input value={aisle} onChange={(e) => set.aisle(e.target.value)} placeholder="e.g. 3" className={field} autoComplete="off" />
+        </Labeled>
+        <Labeled label="Rack">
+          <input value={rack} onChange={(e) => set.rack(e.target.value)} placeholder="e.g. B2" className={field} autoComplete="off" />
+        </Labeled>
+      </div>
+
+      {batches.length > 0 && (
+        <div>
+          <span className="mb-1 block text-[13px] font-medium text-night/80">On hand ({stockOf({ batches })})</span>
+          <ul className="divide-y divide-line rounded-lg border border-line">
+            {batches.map((b) => (
+              <BatchRow key={b.id} batch={b} settings={settings} onBatch={onBatch} />
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {showNew ? (
+        <div className="grid grid-cols-2 gap-3">
+          <Labeled label={batches.length ? "New stock: quantity" : "Quantity on shelf"}>
+            <input
+              required={required}
+              inputMode="decimal"
+              value={qty}
+              onChange={(e) => set.qty(e.target.value)}
+              placeholder="e.g. 12"
+              className={field}
+            />
+          </Labeled>
+          <Labeled label="Expiry date">
+            <input required={required} type="date" min={shopToday()} value={expiry} onChange={(e) => set.expiry(e.target.value)} className={field} />
+          </Labeled>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setAdding(true)} className="font-semibold text-leaf">
+          + Add stock (new delivery)
+        </button>
+      )}
+      {required && <p className="text-[12px] text-muted">Quantity and expiry date are required for groceries.</p>}
+
+      <Labeled label={`Low-stock warning at (default ${settings.lowStockDefault})`}>
+        <input inputMode="decimal" value={lowAt} onChange={(e) => set.lowAt(e.target.value)} placeholder={String(settings.lowStockDefault)} className={field} />
+      </Labeled>
+    </div>
+  );
+}
+
+/** One batch: quantity and expiry, with recount and "remove expired". */
+function BatchRow({
+  batch,
+  settings,
+  onBatch,
+}: {
+  batch: StockBatch;
+  settings: StockSettings;
+  onBatch?: (batchId: string, qty: number, reason: "adjust" | "expired") => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [count, setCount] = useState(String(batch.qty));
+  const [busy, setBusy] = useState(false);
+  const level = expiryLevel(batch.expiry_date, settings);
+  const run = async (q: number, reason: "adjust" | "expired") => {
+    if (!onBatch) return;
+    setBusy(true);
+    if (await onBatch(batch.id, q, reason)) setEditing(false);
+    setBusy(false);
+  };
+  return (
+    <li className="flex flex-wrap items-center gap-2 px-3 py-2">
+      <span className="font-semibold text-night">{batch.qty}</span>
+      <span className={`rounded px-1.5 py-0.5 text-[12px] font-medium ${EXPIRY_STYLE[level]}`}>
+        {level === "expired" ? "Expired " : "Exp "}
+        {dateText(batch.expiry_date)}
+      </span>
+      {onBatch && !editing && (
+        <span className="ml-auto flex gap-3 text-[13px]">
+          <button type="button" className="text-leaf" onClick={() => setEditing(true)}>
+            Recount
+          </button>
+          {level === "expired" || level === "urgent" ? (
+            <button type="button" disabled={busy} className="font-semibold text-chilli" onClick={() => run(0, "expired")}>
+              Removed from shelf
+            </button>
+          ) : null}
+        </span>
+      )}
+      {editing && (
+        <span className="ml-auto flex items-center gap-2">
+          <input
+            aria-label="Quantity left"
+            inputMode="decimal"
+            value={count}
+            onChange={(e) => setCount(e.target.value)}
+            className="h-9 w-20 rounded-lg border border-line px-2"
+          />
+          <button
+            type="button"
+            disabled={busy || !(parseFloat(count) >= 0)}
+            className="h-9 rounded-lg bg-leaf px-3 font-semibold text-white disabled:opacity-40"
+            onClick={() => run(parseFloat(count), "adjust")}
+          >
+            Save
+          </button>
+          <button type="button" className="h-9 px-1 text-muted" onClick={() => setEditing(false)}>
+            ✕
+          </button>
+        </span>
+      )}
+    </li>
   );
 }
 

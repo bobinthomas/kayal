@@ -5,12 +5,16 @@
  *     Items:      "list" | "unlist" | "availability" | "popular" | "image" | "create" | "update" | "delete"
  *     Categories: "category-create" | "category-update"
  *     Groceries:  "import" { rows, format, dryRun } — spreadsheet rows matched on SKU
+ *     Stock:      "stock-add" { id, stock: { qty, expiryDate, note? } } — a new batch (delivery)
+ *                 "stock-set" { batchId, qty, reason: "adjust" | "expired" } — count or remove a batch
+ * Grocery items need a first batch (quantity + expiry date) when created.
  * "list"/"unlist" control storefront visibility; "availability" is the
  * in-stock toggle; "create" adds an admin item (id "custom-…", listed
  * immediately); "delete" only removes admin items — catalog dishes synced
  * from the main site are unlisted instead.
  */
 import { checkAdminAuth, type AdminEnv } from "./_auth";
+import { addBatchStatements, cleanQty, stockSettings, validDate } from "./_stock";
 import { json, SECTIONS, type Section } from "./_util";
 
 interface Env extends AdminEnv {
@@ -30,7 +34,14 @@ type ItemFields = {
   pickupOnly?: boolean;
   availableDays?: string[];
   cutoff?: string;
+  aisle?: string;
+  rack?: string;
+  /** Low-stock level; null = the default in Settings. */
+  lowStockAt?: number | null;
 };
+
+/** A delivery: quantity and its expiry date (YYYY-MM-DD). */
+type StockIn = { qty?: number; expiryDate?: string; note?: string };
 
 interface Body extends ItemFields {
   action?: string;
@@ -45,6 +56,10 @@ interface Body extends ItemFields {
   /** "pos" = POS stock export (price/stock only for known SKUs); default template. */
   format?: string;
   dryRun?: boolean;
+  stock?: StockIn;
+  batchId?: string;
+  qty?: number;
+  reason?: string;
 }
 
 /** One spreadsheet row (all text, as read from the CSV). */
@@ -117,6 +132,15 @@ function cleanCutoff(v: unknown): string | null | false {
   return m ? `${m[1]} ${m[2].padStart(2, "0")}:${m[3]}` : false;
 }
 
+/** A valid delivery, or an error message. */
+function cleanStockIn(s: StockIn | undefined): { qty: number; expiryDate: string; note: string | null } | string {
+  if (!s) return "Enter the quantity and expiry date.";
+  const qty = cleanQty(s.qty);
+  if (qty === null || qty <= 0) return "Enter how many are on the shelf.";
+  if (!validDate(s.expiryDate)) return "Enter the expiry date.";
+  return { qty, expiryDate: s.expiryDate, note: text(s.note, 120) || null };
+}
+
 const slug = (s: string) =>
   s
     .toLowerCase()
@@ -169,6 +193,16 @@ async function itemColumns(db: D1Database, b: ItemFields, creating: boolean): Pr
     if (cutoff === false) return 'Cut-off must look like "fri 18:00".';
     cols.cutoff = cutoff;
   }
+  if (b.aisle !== undefined) cols.aisle = text(b.aisle, 20) || null;
+  if (b.rack !== undefined) cols.rack = text(b.rack, 20) || null;
+  if (b.lowStockAt !== undefined) {
+    if (b.lowStockAt === null) cols.low_stock_at = null;
+    else {
+      const n = cleanQty(b.lowStockAt);
+      if (n === null) return "Low-stock level must be a number.";
+      cols.low_stock_at = n;
+    }
+  }
   if (typeof cols.sku === "string") {
     const clash = await db.prepare(`SELECT name FROM menu_items WHERE lower(sku) = lower(?)`).bind(cols.sku).first<{ name: string }>();
     if (clash) return `SKU "${cols.sku}" is already used by "${clash.name}".`;
@@ -182,14 +216,22 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     env.DB.prepare(`SELECT id, name, blurb, section, sort FROM categories ORDER BY sort, name`).all(),
     env.DB.prepare(
       `SELECT m.id, m.category_id, c.section, m.name, m.description, m.price_cents, m.tags_json, m.image_url,
-              m.available, m.listed, m.sku, m.unit, m.weight_adjusted, m.pickup_only, m.available_days, m.cutoff
+              m.available, m.listed, m.sku, m.unit, m.weight_adjusted, m.pickup_only, m.available_days, m.cutoff,
+              m.aisle, m.rack, m.low_stock_at, m.needs_setup
        FROM menu_items m JOIN categories c ON c.id = m.category_id ORDER BY m.sort`,
-    ).all<{ tags_json: string }>(),
+    ).all<{ id: string; tags_json: string }>(),
   ]);
+  // Batches still holding stock, earliest expiry first (groceries only have them).
+  const batches = await env.DB.prepare(
+    `SELECT id, item_id, qty, qty_received, expiry_date, received_at, note FROM stock_batches WHERE qty > 0 ORDER BY expiry_date, received_at`,
+  ).all<{ item_id: string }>();
+  const byItem = new Map<string, unknown[]>();
+  for (const { item_id, ...b } of batches.results) byItem.set(item_id, [...(byItem.get(item_id) ?? []), b]);
   return json({
     ok: true,
     categories: categories.results,
-    items: items.results.map(({ tags_json, ...i }) => ({ ...i, tags: JSON.parse(tags_json) as string[] })),
+    items: items.results.map(({ tags_json, ...i }) => ({ ...i, tags: JSON.parse(tags_json) as string[], batches: byItem.get(i.id) ?? [] })),
+    stockSettings: await stockSettings(env.DB),
   });
 };
 
@@ -202,19 +244,25 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     // Excluding sku when blank keeps the uniqueness check meaningful.
     const cols = await itemColumns(db, { ...b, sku: b.sku || undefined }, true);
     if (typeof cols === "string") return json({ ok: false, error: cols }, 400);
+    // Groceries are stocked from day one: quantity and expiry date are required.
+    const section = await db.prepare(`SELECT section FROM categories WHERE id = ?`).bind(cols.category_id).first<{ section: Section }>();
+    const stock = section?.section === "grocery" ? cleanStockIn(b.stock) : null;
+    if (typeof stock === "string") return json({ ok: false, error: stock }, 400);
     if (!b.allowDuplicate) {
       const dup = await itemDuplicate(db, cols.category_id as string, cols.name as string, (cols.unit as string | null | undefined) ?? null);
       if (dup) return duplicateResponse(dup);
     }
     const id = `custom-${crypto.randomUUID().slice(0, 8)}`;
     const names = Object.keys(cols);
-    await db
-      .prepare(
-        `INSERT INTO menu_items (id, ${names.join(", ")}, available, listed, sort)
-         VALUES (?, ${names.map(() => "?").join(", ")}, 1, 1, (SELECT COALESCE(MAX(sort), 0) + 1 FROM menu_items))`,
-      )
-      .bind(id, ...names.map((n) => cols[n]))
-      .run();
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO menu_items (id, ${names.join(", ")}, available, listed, sort)
+           VALUES (?, ${names.map(() => "?").join(", ")}, 1, 1, (SELECT COALESCE(MAX(sort), 0) + 1 FROM menu_items))`,
+        )
+        .bind(id, ...names.map((n) => cols[n])),
+      ...(stock ? addBatchStatements(db, id, stock.qty, stock.expiryDate, stock.note) : []),
+    ]);
     return json({ ok: true, id });
   }
 
@@ -247,13 +295,45 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return json({ ok: true });
   }
 
+  if (b.action === "stock-set") {
+    const qty = cleanQty(b.qty);
+    if (qty === null) return json({ ok: false, error: "Enter a quantity (0 or more)." }, 400);
+    const batch = await db.prepare(`SELECT id, item_id, qty FROM stock_batches WHERE id = ?`).bind(b.batchId ?? "").first<{ id: string; item_id: string; qty: number }>();
+    if (!batch) return json({ ok: false, error: "Stock batch not found." }, 404);
+    const delta = Math.round((qty - batch.qty) * 1000) / 1000;
+    if (delta === 0) return json({ ok: true });
+    await db.batch([
+      db.prepare(`UPDATE stock_batches SET qty = ? WHERE id = ?`).bind(qty, batch.id),
+      db
+        .prepare(`INSERT INTO stock_moves (id, item_id, batch_id, delta, reason) VALUES (?, ?, ?, ?, ?)`)
+        .bind(crypto.randomUUID(), batch.item_id, batch.id, delta, b.reason === "expired" ? "expired" : "adjust"),
+      db
+        .prepare(
+          `UPDATE menu_items SET available = CASE WHEN COALESCE((SELECT SUM(qty) FROM stock_batches WHERE item_id = ?), 0) > 0 THEN 1 ELSE 0 END WHERE id = ?`,
+        )
+        .bind(batch.item_id, batch.item_id),
+    ]);
+    return json({ ok: true });
+  }
+
   if (b.action === "import") return importGroceries(db, b.rows, b.format === "pos" ? "pos" : "template", b.dryRun !== false);
 
   if (!b.id) return json({ ok: false, error: "Missing item id." }, 400);
   const exists = await db
-    .prepare(`SELECT id, sku, price_cents, listed, name, unit, category_id FROM menu_items WHERE id = ?`)
+    .prepare(`SELECT id, sku, price_cents, listed, name, unit, category_id, aisle, rack, needs_setup FROM menu_items WHERE id = ?`)
     .bind(b.id)
-    .first<{ id: string; sku: string | null; price_cents: number; listed: number; name: string; unit: string | null; category_id: string }>();
+    .first<{
+      id: string;
+      sku: string | null;
+      price_cents: number;
+      listed: number;
+      name: string;
+      unit: string | null;
+      category_id: string;
+      aisle: string | null;
+      rack: string | null;
+      needs_setup: number;
+    }>();
   if (!exists) return json({ ok: false, error: "Item not found." }, 404);
 
   switch (b.action) {
@@ -301,19 +381,43 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       }
       // Imported without a price, it waited hidden; giving it one shows it.
       if (typeof cols.price_cents === "number" && cols.price_cents > 0 && exists.price_cents === 0 && !exists.listed) cols.listed = 1;
+      // Stock counted during the aisle walk comes with the save.
+      const stock = b.stock ? cleanStockIn(b.stock) : null;
+      if (typeof stock === "string") return json({ ok: false, error: stock }, 400);
+      if (exists.needs_setup) {
+        // Set up = stocked (with an expiry date) and has a shelf location. Then it goes on sale.
+        const hasBatch = stock || (await db.prepare(`SELECT 1 FROM stock_batches WHERE item_id = ? LIMIT 1`).bind(b.id).first());
+        const aisle = cols.aisle !== undefined ? cols.aisle : exists.aisle;
+        const rack = cols.rack !== undefined ? cols.rack : exists.rack;
+        const price = (cols.price_cents as number | undefined) ?? exists.price_cents;
+        if (hasBatch && (aisle || rack) && price > 0) {
+          cols.needs_setup = 0;
+          cols.listed = 1;
+        }
+      }
       const names = Object.keys(cols);
-      if (names.length === 0) return json({ ok: true });
-      await db
-        .prepare(`UPDATE menu_items SET ${names.map((n) => `${n} = ?`).join(", ")} WHERE id = ?`)
-        .bind(...names.map((n) => cols[n]), b.id)
-        .run();
+      const stmts: D1PreparedStatement[] = [];
+      if (names.length) {
+        stmts.push(db.prepare(`UPDATE menu_items SET ${names.map((n) => `${n} = ?`).join(", ")} WHERE id = ?`).bind(...names.map((n) => cols[n]), b.id));
+      }
+      if (stock) stmts.push(...addBatchStatements(db, b.id, stock.qty, stock.expiryDate, stock.note));
+      if (stmts.length) await db.batch(stmts);
+      return json({ ok: true, setupDone: cols.needs_setup === 0 });
+    }
+    case "stock-add": {
+      const stock = cleanStockIn(b.stock);
+      if (typeof stock === "string") return json({ ok: false, error: stock }, 400);
+      await db.batch(addBatchStatements(db, b.id, stock.qty, stock.expiryDate, stock.note));
       return json({ ok: true });
     }
     case "delete":
       if (!b.id.startsWith("custom-")) {
         return json({ ok: false, error: "Only items added here can be deleted; remove catalog dishes instead." }, 400);
       }
-      await db.prepare(`DELETE FROM menu_items WHERE id = ?`).bind(b.id).run();
+      await db.batch([
+        db.prepare(`DELETE FROM stock_batches WHERE item_id = ?`).bind(b.id),
+        db.prepare(`DELETE FROM menu_items WHERE id = ?`).bind(b.id),
+      ]);
       return json({ ok: true });
     default:
       return json({ ok: false, error: "Unknown action." }, 400);
@@ -444,10 +548,18 @@ async function importGroceries(db: D1Database, rows: ImportRow[] | undefined, fo
       image_url: image,
       available: yes(r.available, true) ? 1 : 0,
       listed: yes(r.shown, true) ? 1 : 0,
-    };
+    } as Record<string, unknown>;
+    // Only columns the file has: re-importing an older export keeps shelf locations.
+    if ("aisle" in r) values.aisle = text(r.aisle, 20) || null;
+    if ("rack" in r) values.rack = text(r.rack, 20) || null;
+    // From the stock list: a new item waits hidden for its aisle walk.
+    if (!id && yes(r.needs_setup, false)) {
+      values.needs_setup = 1;
+      values.listed = 0;
+    }
     if (id) {
       updated++;
-      const cols = Object.keys(values) as (keyof typeof values)[];
+      const cols = Object.keys(values);
       stmts.push(db.prepare(`UPDATE menu_items SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`).bind(...cols.map((c) => values[c]), id));
     } else {
       created++;

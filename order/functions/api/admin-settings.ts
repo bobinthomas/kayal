@@ -3,7 +3,7 @@
  * details, tax, home screen, WhatsApp member discount, delivery/pickup toggles). Only whitelisted keys are
  * accepted, and each value is rebuilt field by field, so arbitrary JSON
  * can't be stored.
- *   GET  -> { settings: { restaurant, payment, tax, home, whatsapp, delivery } }
+ *   GET  -> { settings: { restaurant, payment, tax, home, whatsapp, delivery, stock } }
  *   POST -> { key, value }
  */
 import { checkAdminAuth, type AdminEnv } from "./_auth";
@@ -64,6 +64,17 @@ const SANITIZE: Record<string, (v: Raw) => object | string> = {
     const out = { pickupEnabled: bool(v.pickupEnabled), deliveryEnabled: bool(v.deliveryEnabled) };
     if (!out.pickupEnabled && !out.deliveryEnabled) return "Enable at least one of pickup or delivery.";
     return out;
+  },
+  // Expiry windows, low-stock default and the daily alert hour (Sydney time).
+  stock: (v) => {
+    const int = (x: unknown, lo: number, hi: number) => (typeof x === "number" && Number.isInteger(x) && x >= lo && x <= hi ? x : NaN);
+    const urgentDays = int(v.urgentDays, 1, 90);
+    const soonDays = int(v.soonDays, 1, 365);
+    const lowStockDefault = typeof v.lowStockDefault === "number" && v.lowStockDefault >= 0 && v.lowStockDefault <= 10000 ? v.lowStockDefault : NaN;
+    const alertHour = int(v.alertHour, 0, 23);
+    if ([urgentDays, soonDays, lowStockDefault, alertHour].some(Number.isNaN)) return "Check the stock settings.";
+    if (soonDays < urgentDays) return '"Soon" must be at least as many days as "urgent".';
+    return { urgentDays, soonDays, lowStockDefault, alertHour };
   },
 };
 

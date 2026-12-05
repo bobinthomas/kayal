@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import DeliveryManager from "@/components/DeliveryManager";
+import InsightsBoard from "@/components/InsightsBoard";
 import MenuManager from "@/components/MenuManager";
 import OrdersBoard from "@/components/OrdersBoard";
 import SettingsManager from "@/components/SettingsManager";
@@ -16,12 +17,19 @@ export default function Dashboard() {
 const TABS = [
   { key: "orders", label: "Orders" },
   { key: "menu", label: "Menu" },
+  { key: "insights", label: "Insights" },
   { key: "delivery", label: "Delivery" },
   { key: "settings", label: "Settings" },
 ] as const;
 
 function Tabs() {
-  const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("orders");
+  type Tab = (typeof TABS)[number]["key"];
+  // ?tab=insights opens a tab directly (the daily alert links there).
+  const [tab, setTab] = useState<Tab>(() => {
+    if (typeof window === "undefined") return "orders";
+    const t = new URLSearchParams(window.location.search).get("tab");
+    return TABS.some((x) => x.key === t) ? (t as Tab) : "orders";
+  });
   return (
     <div className="min-h-dvh bg-white">
       <header className="sticky top-0 z-20 border-b border-line bg-white/95 backdrop-blur">
@@ -49,6 +57,7 @@ function Tabs() {
       <main className="mx-auto max-w-3xl px-4 pt-5">
         {tab === "orders" && <OrdersBoard />}
         {tab === "menu" && <MenuManager />}
+        {tab === "insights" && <InsightsBoard />}
         {tab === "delivery" && <DeliveryManager />}
         {tab === "settings" && <SettingsManager />}
       </main>

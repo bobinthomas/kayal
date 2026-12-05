@@ -1,0 +1,149 @@
+/**
+ * Daily expiry alert to the admin: WhatsApp via CallMeBot, plus an email copy.
+ *
+ *   GET  (admin)  -> recent alert log + whether WhatsApp is set up
+ *   POST (admin)  { action: "send" }  -> send today's alert now
+ *                 { action: "test" }  -> a short test WhatsApp
+ *   POST with X-Cron-Token (the alerts Worker, every hour) -> sends once a
+ *        day, at settings.stock.alertHour Sydney time, if anything is expiring.
+ *
+ * CallMeBot is free and unofficial: it only messages the number that
+ * registered the API key. Secrets: CALLMEBOT_PHONE, CALLMEBOT_APIKEY,
+ * CRON_TOKEN; the email copy uses RESEND_API_KEY / ORDER_TO_EMAIL.
+ */
+import { checkAdminAuth, type AdminEnv } from "./_auth";
+import { sendMail } from "./_mail";
+import { addDays, stockSettings, today } from "./_stock";
+import { getSetting, json } from "./_util";
+
+interface Env extends AdminEnv {
+  DB: D1Database;
+  CALLMEBOT_PHONE?: string;
+  CALLMEBOT_APIKEY?: string;
+  CRON_TOKEN?: string;
+  RESEND_API_KEY?: string;
+  ORDER_TO_EMAIL?: string;
+}
+
+const SITE = "https://order.kayal.com.au";
+const MAX_LINES = 15;
+
+type Row = { name: string; unit: string | null; qty: number; expiry_date: string; aisle: string | null; rack: string | null };
+
+const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "UTC" });
+const where = (r: Row) => [r.aisle && `A${r.aisle}`, r.rack && `R${r.rack}`].filter(Boolean).join("/");
+const line = (r: Row) => `• ${r.name}${r.unit ? ` ${r.unit}` : ""} ×${r.qty}${where(r) ? ` – ${where(r)}` : ""} (${shortDate(r.expiry_date)})`;
+
+/** Today's alert text, or null when nothing is expired or due within the urgent window. */
+async function buildAlert(db: D1Database): Promise<{ text: string; counts: string } | null> {
+  const s = await stockSettings(db);
+  const now = today();
+  const rows = await db
+    .prepare(
+      `SELECT m.name, m.unit, b.qty, b.expiry_date, m.aisle, m.rack
+       FROM stock_batches b JOIN menu_items m ON m.id = b.item_id
+       WHERE b.qty > 0 AND b.expiry_date <= ? ORDER BY b.expiry_date, m.name`,
+    )
+    .bind(addDays(now, s.soonDays))
+    .all<Row>();
+  const expired = rows.results.filter((r) => r.expiry_date < now);
+  const urgent = rows.results.filter((r) => r.expiry_date >= now && r.expiry_date <= addDays(now, s.urgentDays));
+  const soon = rows.results.length - expired.length - urgent.length;
+  if (!expired.length && !urgent.length) return null;
+
+  const out = [`*Kayal stock alert* – ${shortDate(now)}`];
+  let budget = MAX_LINES;
+  const section = (title: string, list: Row[]) => {
+    if (!list.length) return;
+    out.push("", `*${title} (${list.length})*`);
+    for (const r of list.slice(0, Math.max(budget, 3))) out.push(line(r));
+    if (list.length > Math.max(budget, 3)) out.push(`…and ${list.length - Math.max(budget, 3)} more`);
+    budget -= list.length;
+  };
+  section("EXPIRED – take off the shelf", expired);
+  section(`Expiring in ${s.urgentDays} days`, urgent);
+  if (soon > 0) out.push("", `${soon} more expiring within ${s.soonDays} days.`);
+  out.push("", `${SITE}/dashboard/?tab=insights`);
+  return { text: out.join("\n"), counts: `${expired.length} expired, ${urgent.length} urgent, ${soon} soon` };
+}
+
+async function sendWhatsApp(env: Env, text: string): Promise<{ ok: boolean; detail: string }> {
+  if (!env.CALLMEBOT_PHONE || !env.CALLMEBOT_APIKEY) return { ok: false, detail: "WhatsApp not set up (CALLMEBOT_PHONE / CALLMEBOT_APIKEY)." };
+  try {
+    const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(env.CALLMEBOT_PHONE)}&apikey=${encodeURIComponent(env.CALLMEBOT_APIKEY)}&text=${encodeURIComponent(text)}`;
+    const res = await fetch(url);
+    const body = (await res.text()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+    // CallMeBot answers 200 even for some errors; the body says whether it queued.
+    const ok = res.ok && /queued|sent/i.test(body);
+    return { ok, detail: ok ? "sent" : body || `HTTP ${res.status}` };
+  } catch (e) {
+    return { ok: false, detail: String(e).slice(0, 200) };
+  }
+}
+
+async function sendEmail(env: Env, db: D1Database, subject: string, text: string): Promise<{ ok: boolean; detail: string }> {
+  if (!env.RESEND_API_KEY) return { ok: false, detail: "Email not set up." };
+  const restaurant = await getSetting<{ email?: string }>(db, "restaurant", {});
+  const to = env.ORDER_TO_EMAIL || restaurant.email || "hello@kayal.com.au";
+  const ok = await sendMail(env.RESEND_API_KEY, to, "Kayal admin", subject, text.replace(/\*/g, "").split("\n"));
+  return { ok, detail: ok ? "sent" : "Resend refused the email." };
+}
+
+/** kind "test" never counts as the day's alert. */
+const log = (db: D1Database, channel: string, status: string, detail: string, kind: "expiry" | "test" = "expiry") =>
+  db
+    .prepare(`INSERT INTO alert_logs (id, kind, channel, status, detail) VALUES (?, ?, ?, ?, ?)`)
+    .bind(crypto.randomUUID(), kind, channel, status, detail.slice(0, 300))
+    .run();
+
+async function sendAlert(env: Env, db: D1Database) {
+  const alert = await buildAlert(db);
+  if (!alert) {
+    await log(db, "whatsapp", "skipped", "Nothing expired or due soon.");
+    return { ok: true, sent: false, message: "Nothing expired or due soon, so no alert was sent." };
+  }
+  const [wa, mail] = await Promise.all([sendWhatsApp(env, alert.text), sendEmail(env, db, `Stock alert: ${alert.counts}`, alert.text)]);
+  await Promise.all([log(db, "whatsapp", wa.ok ? "sent" : "failed", wa.ok ? alert.counts : wa.detail), log(db, "email", mail.ok ? "sent" : "failed", mail.ok ? alert.counts : mail.detail)]);
+  return { ok: wa.ok || mail.ok, sent: true, whatsapp: wa, email: mail, counts: alert.counts };
+}
+
+/** Constant-time compare for the cron token. */
+async function tokenMatches(given: string, expected: string | undefined) {
+  if (!expected || !given) return false;
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([crypto.subtle.digest("SHA-256", enc.encode(given)), crypto.subtle.digest("SHA-256", enc.encode(expected))]);
+  return crypto.subtle.timingSafeEqual(a, b);
+}
+
+export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
+  if (!(await checkAdminAuth(request, env))) return json({ ok: false, error: "Unauthorized" }, 401);
+  const logs = await env.DB.prepare(`SELECT kind, channel, status, detail, created_at FROM alert_logs ORDER BY created_at DESC LIMIT 20`).all();
+  return json({ ok: true, whatsappReady: !!(env.CALLMEBOT_PHONE && env.CALLMEBOT_APIKEY), emailReady: !!env.RESEND_API_KEY, logs: logs.results });
+};
+
+export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
+  const db = env.DB;
+  const cron = request.headers.get("X-Cron-Token");
+  if (cron !== null) {
+    if (!(await tokenMatches(cron, env.CRON_TOKEN))) return json({ ok: false, error: "Unauthorized" }, 401);
+    const s = await stockSettings(db);
+    const hour = Number(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", hourCycle: "h23" }).format(new Date()));
+    if (hour !== s.alertHour) return json({ ok: true, skipped: "not the alert hour" });
+    // Once a day: any expiry alert already logged since Sydney midnight (≈ last 24h at this hour).
+    const done = await db
+      .prepare(`SELECT 1 FROM alert_logs WHERE kind = 'expiry' AND channel = 'whatsapp' AND created_at >= datetime('now', '-20 hours') LIMIT 1`)
+      .first();
+    if (done) return json({ ok: true, skipped: "already sent today" });
+    return json(await sendAlert(env, db));
+  }
+
+  if (!(await checkAdminAuth(request, env))) return json({ ok: false, error: "Unauthorized" }, 401);
+  const b = (await request.json().catch(() => ({}))) as { action?: string };
+  if (b.action === "test") {
+    const wa = await sendWhatsApp(env, `Kayal: test message from the order dashboard (${today()}). Expiry alerts will arrive here.`);
+    await log(db, "whatsapp", wa.ok ? "sent" : "failed", wa.ok ? "test message" : wa.detail, "test");
+    return json({ ok: wa.ok, ...(wa.ok ? {} : { error: wa.detail }) });
+  }
+  if (b.action === "send") return json(await sendAlert(env, db));
+  return json({ ok: false, error: "Unknown action." }, 400);
+};
