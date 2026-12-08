@@ -29,11 +29,12 @@ interface Env extends AdminEnv {
 const SITE = "https://order.kayal.com.au";
 const MAX_LINES = 15;
 
-type Row = { name: string; unit: string | null; qty: number; expiry_date: string; aisle: string | null; rack: string | null };
+/** qty is null for an item without counted stock (its own expiry date). */
+type Row = { name: string; unit: string | null; qty: number | null; expiry_date: string; aisle: string | null; rack: string | null };
 
 const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "UTC" });
 const where = (r: { aisle: string | null; rack: string | null }) => [r.aisle && `A${r.aisle}`, r.rack && `R${r.rack}`].filter(Boolean).join("/");
-const line = (r: Row) => `• ${r.name}${r.unit ? ` ${r.unit}` : ""} ×${r.qty}${where(r) ? ` – ${where(r)}` : ""} (${shortDate(r.expiry_date)})`;
+const line = (r: Row) => `• ${r.name}${r.unit ? ` ${r.unit}` : ""}${r.qty != null ? ` ×${r.qty}` : ""}${where(r) ? ` – ${where(r)}` : ""} (${shortDate(r.expiry_date)})`;
 
 type LowRow = { name: string; unit: string | null; stock: number; level: number; aisle: string | null; rack: string | null };
 const lowLine = (r: LowRow) => `• ${r.name}${r.unit ? ` ${r.unit}` : ""} – ${r.stock > 0 ? `${r.stock} left` : "sold out"}${where(r) ? ` – ${where(r)}` : ""}`;
@@ -48,9 +49,15 @@ async function buildAlert(db: D1Database): Promise<{ text: string; counts: strin
           .prepare(
             `SELECT m.name, m.unit, b.qty, b.expiry_date, m.aisle, m.rack
              FROM stock_batches b JOIN menu_items m ON m.id = b.item_id
-             WHERE b.qty > 0 AND b.expiry_date <= ? ORDER BY b.expiry_date, m.name`,
+             WHERE b.qty > 0 AND b.expiry_date <= ?
+             UNION ALL
+             SELECT m.name, m.unit, NULL, m.expiry_date, m.aisle, m.rack
+             FROM menu_items m
+             WHERE m.expiry_date IS NOT NULL AND m.expiry_date <= ? AND m.needs_setup = 0 AND m.available = 1
+               AND NOT EXISTS (SELECT 1 FROM stock_batches b WHERE b.item_id = m.id)
+             ORDER BY 4, 1`,
           )
-          .bind(addDays(now, s.soonDays))
+          .bind(addDays(now, s.soonDays), addDays(now, s.soonDays))
           .all<Row>()
       ).results
     : [];

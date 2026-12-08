@@ -232,7 +232,7 @@ function Expiring({
   const [tab, setTab] = useState<ExpTab>(first);
   const labels: Record<ExpTab, string> = { expired: "Expired", urgent: `≤ ${settings.urgentDays} days`, soon: `≤ ${settings.soonDays} days` };
   const rows = expiring[tab];
-  const value = rows.reduce((s, r) => s + r.value_cents, 0);
+  const value = rows.reduce((s, r) => s + (r.value_cents ?? 0), 0);
   return (
     <Card title="Expiring stock" hint="Earliest first. Each row is one delivery (batch).">
       <div role="tablist" className="mb-3 flex gap-1 rounded-lg bg-surface p-0.5">
@@ -256,7 +256,7 @@ function Expiring({
           <p className="mb-1 text-[12px] text-muted">{money(value)} at shelf price.</p>
           <ul className="divide-y divide-line">
             {rows.map((r) => (
-              <ExpiringItem key={r.batch_id} row={r} act={act} />
+              <ExpiringItem key={r.batch_id ?? r.id} row={r} act={act} />
             ))}
           </ul>
         </>
@@ -284,7 +284,8 @@ function ExpiringItem({ row, act }: { row: ExpiringRow; act: (p: Promise<{ ok: b
             {row.unit ? <span className="font-normal text-muted"> {row.unit}</span> : null}
           </p>
           <p className="truncate text-[12px] text-muted">
-            {row.qty} × · {shelfText(row) || "No shelf set"}
+            {row.qty != null ? `${row.qty} × · ` : ""}
+            {shelfText(row) || "No shelf set"}
           </p>
         </div>
         <div className="shrink-0 text-right">
@@ -296,10 +297,13 @@ function ExpiringItem({ row, act }: { row: ExpiringRow; act: (p: Promise<{ ok: b
         <button
           type="button"
           disabled={busy}
-          onClick={() => run(setBatchQty(row.batch_id, 0, "expired"))}
+          onClick={() =>
+            // Counted stock: zero that delivery. Otherwise mark the item sold out until it's restocked with a new date.
+            run(row.batch_id ? setBatchQty(row.batch_id, 0, "expired") : menuAction({ action: "availability", id: row.id, available: false }))
+          }
           className="h-8 whitespace-nowrap rounded-lg border border-chilli/40 px-3 text-[13px] font-semibold text-chilli disabled:opacity-50"
         >
-          Removed from shelf
+          {row.batch_id ? "Removed from shelf" : "Mark sold out"}
         </button>
         <button
           type="button"

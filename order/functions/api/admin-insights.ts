@@ -35,6 +35,7 @@ type ItemRow = {
   stock: number | null;
   batches: number;
   first_received: string | null;
+  expiry_date: string | null;
 };
 
 /** Sydney calendar day of a D1 UTC timestamp ("2026-12-05 03:10:00"). */
@@ -56,7 +57,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     db
       .prepare(
         `SELECT m.id, m.name, m.unit, m.price_cents, m.image_url, m.aisle, m.rack, m.available, m.listed, m.needs_setup,
-                m.low_stock_at, c.name AS category, c.section,
+                m.low_stock_at, m.expiry_date, c.name AS category, c.section,
                 (SELECT SUM(qty) FROM stock_batches b WHERE b.item_id = m.id) AS stock,
                 (SELECT COUNT(*) FROM stock_batches b WHERE b.item_id = m.id) AS batches,
                 (SELECT MIN(received_at) FROM stock_batches b WHERE b.item_id = m.id) AS first_received
@@ -93,14 +94,23 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
 
   // --- Expiring -----------------------------------------------------------
   const expiring = { expired: [] as unknown[], urgent: [] as unknown[], soon: [] as unknown[] };
+  const place = (row: { expiry_date: string; [k: string]: unknown }) => {
+    if (row.expiry_date < now) expiring.expired.push(row);
+    else if (row.expiry_date <= urgentBy) expiring.urgent.push(row);
+    else expiring.soon.push(row);
+  };
+  // Counted stock: one row per batch.
   for (const b of expiringRes.results) {
     const i = items.get(b.item_id);
     if (!i) continue;
-    const row = { ...brief(i), batch_id: b.batch_id, qty: b.qty, expiry_date: b.expiry_date, value_cents: Math.round(b.qty * i.price_cents) };
-    if (b.expiry_date < now) expiring.expired.push(row);
-    else if (b.expiry_date <= urgentBy) expiring.urgent.push(row);
-    else expiring.soon.push(row);
+    place({ ...brief(i), batch_id: b.batch_id, qty: b.qty, expiry_date: b.expiry_date, value_cents: Math.round(b.qty * i.price_cents) });
   }
+  // No counted stock: the item's own expiry date, while it's on sale and not sold out.
+  for (const i of itemsRes.results) {
+    if (i.batches > 0 || i.needs_setup || !i.available || !i.expiry_date || i.expiry_date > soonBy) continue;
+    place({ ...brief(i), batch_id: null, qty: null, expiry_date: i.expiry_date, value_cents: null });
+  }
+  for (const list of Object.values(expiring)) (list as { expiry_date: string }[]).sort((a, b) => a.expiry_date.localeCompare(b.expiry_date));
 
   // --- Stock levels -------------------------------------------------------
   const groceries = itemsRes.results.filter((i) => i.section === "grocery");

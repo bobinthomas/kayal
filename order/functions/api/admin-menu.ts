@@ -38,6 +38,8 @@ type ItemFields = {
   rack?: string;
   /** Low-stock level; null = the default in Settings. */
   lowStockAt?: number | null;
+  /** Groceries: the item's expiry date (YYYY-MM-DD), required in the form. */
+  expiryDate?: string | null;
 };
 
 /** A delivery: quantity and its expiry date (YYYY-MM-DD). */
@@ -193,6 +195,11 @@ async function itemColumns(db: D1Database, b: ItemFields, creating: boolean): Pr
     if (cutoff === false) return 'Cut-off must look like "fri 18:00".';
     cols.cutoff = cutoff;
   }
+  if (b.expiryDate !== undefined) {
+    if (!b.expiryDate) cols.expiry_date = null;
+    else if (!validDate(b.expiryDate)) return "Enter a valid expiry date.";
+    else cols.expiry_date = b.expiryDate;
+  }
   if (b.aisle !== undefined) cols.aisle = text(b.aisle, 20) || null;
   if (b.rack !== undefined) cols.rack = text(b.rack, 20) || null;
   if (b.lowStockAt !== undefined) {
@@ -217,7 +224,8 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     env.DB.prepare(
       `SELECT m.id, m.category_id, c.section, m.name, m.description, m.price_cents, m.tags_json, m.image_url,
               m.available, m.listed, m.sku, m.unit, m.weight_adjusted, m.pickup_only, m.available_days, m.cutoff,
-              m.aisle, m.rack, m.low_stock_at, m.needs_setup
+              m.aisle, m.rack, m.low_stock_at, m.needs_setup, m.expiry_date,
+              EXISTS (SELECT 1 FROM stock_batches b WHERE b.item_id = m.id) AS tracked
        FROM menu_items m JOIN categories c ON c.id = m.category_id ORDER BY m.sort`,
     ).all<{ id: string; tags_json: string }>(),
   ]);
@@ -244,9 +252,12 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     // Excluding sku when blank keeps the uniqueness check meaningful.
     const cols = await itemColumns(db, { ...b, sku: b.sku || undefined }, true);
     if (typeof cols === "string") return json({ ok: false, error: cols }, 400);
-    // Stock is optional; when given, it needs both a quantity and an expiry date.
+    // Groceries need an expiry date; counted stock is optional and uses that
+    // date unless the delivery has its own.
     const section = await db.prepare(`SELECT section FROM categories WHERE id = ?`).bind(cols.category_id).first<{ section: Section }>();
-    const stock = section?.section === "grocery" && b.stock ? cleanStockIn(b.stock) : null;
+    const grocery = section?.section === "grocery";
+    if (grocery && !cols.expiry_date) return json({ ok: false, error: "Enter the expiry date (it's on the pack)." }, 400);
+    const stock = grocery && b.stock ? cleanStockIn({ ...b.stock, expiryDate: b.stock.expiryDate ?? (cols.expiry_date as string) }) : null;
     if (typeof stock === "string") return json({ ok: false, error: stock }, 400);
     if (!b.allowDuplicate) {
       const dup = await itemDuplicate(db, cols.category_id as string, cols.name as string, (cols.unit as string | null | undefined) ?? null);
@@ -320,9 +331,13 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   if (!b.id) return json({ ok: false, error: "Missing item id." }, 400);
   const exists = await db
-    .prepare(`SELECT id, sku, price_cents, listed, name, unit, category_id, aisle, rack, needs_setup FROM menu_items WHERE id = ?`)
+    .prepare(
+      `SELECT m.id, m.sku, m.price_cents, m.listed, m.name, m.unit, m.category_id, m.aisle, m.rack, m.needs_setup, m.expiry_date
+       FROM menu_items m WHERE m.id = ?`,
+    )
     .bind(b.id)
     .first<{
+      expiry_date: string | null;
       id: string;
       sku: string | null;
       price_cents: number;
@@ -381,14 +396,22 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       }
       // Imported without a price, it waited hidden; giving it one shows it.
       if (typeof cols.price_cents === "number" && cols.price_cents > 0 && exists.price_cents === 0 && !exists.listed) cols.listed = 1;
-      // Stock counted during the aisle walk comes with the save.
-      const stock = b.stock ? cleanStockIn(b.stock) : null;
+      const expiry = cols.expiry_date !== undefined ? (cols.expiry_date as string | null) : exists.expiry_date;
+      // A form save (it always sends the name) of a grocery needs an expiry date.
+      if (b.name !== undefined) {
+        const cat = (cols.category_id as string | undefined) ?? exists.category_id;
+        const section = await db.prepare(`SELECT section FROM categories WHERE id = ?`).bind(cat).first<{ section: Section }>();
+        if (section?.section === "grocery" && !expiry) return json({ ok: false, error: "Enter the expiry date (it's on the pack)." }, 400);
+      }
+      // Optional counted stock comes with the save, dated by the item's expiry
+      // unless the delivery has its own.
+      const stock = b.stock ? cleanStockIn({ ...b.stock, expiryDate: b.stock.expiryDate ?? expiry ?? undefined }) : null;
       if (typeof stock === "string") return json({ ok: false, error: stock }, 400);
       if (exists.needs_setup) {
-        // Checked and saved with a price = set up, so it goes on sale. Stock,
-        // expiry and shelf are optional for now (they can be added later).
+        // Checked and saved with a price and an expiry date = set up, so it
+        // goes on sale. Stock and shelf are optional for now.
         const price = (cols.price_cents as number | undefined) ?? exists.price_cents;
-        if (price > 0) {
+        if (price > 0 && expiry) {
           cols.needs_setup = 0;
           cols.listed = 1;
         }

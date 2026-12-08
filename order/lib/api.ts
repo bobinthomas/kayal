@@ -335,6 +335,10 @@ export type AdminMenuItem = {
   needs_setup: number;
   /** Batches with stock left, earliest expiry first. */
   batches: StockBatch[];
+  /** Groceries: the item's own expiry date (used when it has no counted stock). */
+  expiry_date: string | null;
+  /** 1 = has counted stock (batches), even if now sold out. */
+  tracked: number;
 };
 export type StockBatch = { id: string; qty: number; qty_received: number; expiry_date: string; received_at: string; note: string | null };
 export type StockSettings = {
@@ -396,7 +400,9 @@ export type ItemInput = {
   aisle?: string;
   rack?: string;
   lowStockAt?: number | null;
-  /** Groceries: a delivery to add with this save (required when creating). */
+  /** Groceries: expiry date (YYYY-MM-DD), required. */
+  expiryDate?: string;
+  /** Groceries: optional counted stock to add with this save. */
   stock?: StockIn;
   /** Save even though an item with the same name and pack size exists. */
   allowDuplicate?: boolean;
@@ -584,7 +590,8 @@ export type InsightItem = {
   rack: string | null;
   price_cents: number;
 };
-export type ExpiringRow = InsightItem & { batch_id: string; qty: number; expiry_date: string; value_cents: number };
+/** batch_id, qty and value_cents are null for an item without counted stock (its own expiry date). */
+export type ExpiringRow = InsightItem & { batch_id: string | null; qty: number | null; expiry_date: string; value_cents: number | null };
 export type TopRow = {
   id: string;
   name: string;
