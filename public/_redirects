@@ -34,3 +34,10 @@
 /quote-request/* / 301
 /quote-request / 301
 /thank-you / 301
+
+# Christmas Specials 2026 booking site (poster links). 302: seasonal.
+# /xmas2023 catches the typo printed on the Option 2 poster.
+/xmas26 https://xmas.kayal.com.au/ 302
+/xmas26/ https://xmas.kayal.com.au/ 302
+/xmas2023 https://xmas.kayal.com.au/ 302
+/xmas2023/ https://xmas.kayal.com.au/ 302

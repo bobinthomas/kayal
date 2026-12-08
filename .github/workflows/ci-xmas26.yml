@@ -1,0 +1,36 @@
+name: CI (xmas26)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "xmas26/**"
+      - ".github/workflows/ci-xmas26.yml"
+  pull_request:
+    paths:
+      - "xmas26/**"
+      - ".github/workflows/ci-xmas26.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: xmas26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: xmas26/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Upload static export
+        uses: actions/upload-artifact@v4
+        with:
+          name: xmas26-site
+          path: xmas26/out
+          retention-days: 7
