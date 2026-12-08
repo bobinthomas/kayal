@@ -244,9 +244,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     // Excluding sku when blank keeps the uniqueness check meaningful.
     const cols = await itemColumns(db, { ...b, sku: b.sku || undefined }, true);
     if (typeof cols === "string") return json({ ok: false, error: cols }, 400);
-    // Groceries are stocked from day one: quantity and expiry date are required.
+    // Stock is optional; when given, it needs both a quantity and an expiry date.
     const section = await db.prepare(`SELECT section FROM categories WHERE id = ?`).bind(cols.category_id).first<{ section: Section }>();
-    const stock = section?.section === "grocery" ? cleanStockIn(b.stock) : null;
+    const stock = section?.section === "grocery" && b.stock ? cleanStockIn(b.stock) : null;
     if (typeof stock === "string") return json({ ok: false, error: stock }, 400);
     if (!b.allowDuplicate) {
       const dup = await itemDuplicate(db, cols.category_id as string, cols.name as string, (cols.unit as string | null | undefined) ?? null);
@@ -385,12 +385,10 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       const stock = b.stock ? cleanStockIn(b.stock) : null;
       if (typeof stock === "string") return json({ ok: false, error: stock }, 400);
       if (exists.needs_setup) {
-        // Set up = stocked (with an expiry date) and has a shelf location. Then it goes on sale.
-        const hasBatch = stock || (await db.prepare(`SELECT 1 FROM stock_batches WHERE item_id = ? LIMIT 1`).bind(b.id).first());
-        const aisle = cols.aisle !== undefined ? cols.aisle : exists.aisle;
-        const rack = cols.rack !== undefined ? cols.rack : exists.rack;
+        // Checked and saved with a price = set up, so it goes on sale. Stock,
+        // expiry and shelf are optional for now (they can be added later).
         const price = (cols.price_cents as number | undefined) ?? exists.price_cents;
-        if (hasBatch && (aisle || rack) && price > 0) {
+        if (price > 0) {
           cols.needs_setup = 0;
           cols.listed = 1;
         }

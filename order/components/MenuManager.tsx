@@ -236,12 +236,12 @@ export default function MenuManager() {
         </div>
         {grocery && counts.todo > 0 && view === "all" && (
           <button type="button" onClick={() => setView("todo")} className="block w-full rounded-lg bg-turmeric/15 px-3 py-2 text-left text-[13px] font-medium text-[#8a5a00]">
-            {counts.todo} items from the stock list still need quantity, expiry and shelf — tap to start
+            {counts.todo} items from the stock list still need checking — tap to start
           </button>
         )}
         {grocery && view === "todo" && (
           <p className="text-[13px] text-muted">
-            At each shelf: tap the item, add the photo, quantity, expiry date and aisle/rack, then Save. It goes on sale once it has all of them.
+            Tap an item, check the name, price and pack size, add a photo if you can, then Save & put on sale.
           </p>
         )}
         {!grocery && missingPhotos > 0 && !noPhoto && (
@@ -623,11 +623,9 @@ function ItemForm({
   const [aisle, setAisle] = useState(item?.aisle ?? "");
   const [rack, setRack] = useState(item?.rack ?? "");
   const [lowAt, setLowAt] = useState(item?.low_stock_at != null ? String(item.low_stock_at) : "");
-  // A delivery to add with this save. Required for a new grocery item, and
-  // for a stock-list item that has no stock yet.
+  // Optional: a delivery to add with this save (quantity + expiry date together).
   const [qty, setQty] = useState("");
   const [expiry, setExpiry] = useState("");
-  const stockRequired = section === "grocery" && (!item || item.batches.length === 0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** Editing: the category was changed and the admin hasn't confirmed the move yet. */
@@ -676,9 +674,9 @@ function ItemForm({
       if (low !== null && !(low >= 0)) return setError("Low-stock level must be a number.");
       v.lowStockAt = low;
       const n = parseFloat(qty);
-      if (qty.trim() || expiry || stockRequired) {
-        if (!(n > 0)) return setError("Enter how many are on the shelf.");
-        if (!expiry) return setError("Enter the expiry date (it's on the pack).");
+      if (qty.trim() || expiry) {
+        if (!(n > 0)) return setError("Stock & shelf: enter the quantity, or clear the expiry date.");
+        if (!expiry) return setError("Stock & shelf: enter the expiry date (it's on the pack), or clear the quantity.");
         if (daysUntil(expiry) < 0 && !window.confirm(`That date (${dateText(expiry)}) has already passed. Save it anyway?`)) return;
         v.stock = { qty: n, expiryDate: expiry };
       }
@@ -864,7 +862,6 @@ function ItemForm({
           <StockFields
             item={item}
             settings={settings}
-            required={stockRequired}
             aisle={aisle}
             rack={rack}
             qty={qty}
@@ -965,13 +962,14 @@ function ItemForm({
 }
 
 /**
- * Grocery stock in the form: shelf location, the batches on hand (recount or
- * remove expired ones) and a new delivery (quantity + expiry date).
+ * Grocery stock in the form, at the end and collapsed (all optional for now):
+ * shelf location, the batches on hand (recount or remove expired ones), a new
+ * delivery (quantity + expiry date) and the low-stock level. The closed row
+ * sums up what's already filled in.
  */
 function StockFields({
   item,
   settings,
-  required,
   aisle,
   rack,
   qty,
@@ -982,7 +980,6 @@ function StockFields({
 }: {
   item?: AdminMenuItem;
   settings: StockSettings;
-  required: boolean;
   aisle: string;
   rack: string;
   qty: string;
@@ -993,57 +990,68 @@ function StockFields({
 }) {
   const [adding, setAdding] = useState(false);
   const batches = item?.batches ?? [];
-  const showNew = required || adding || !!qty || !!expiry;
+  const showNew = batches.length === 0 || adding || !!qty || !!expiry;
+  const filled = [
+    aisle.trim() && `Aisle ${aisle.trim()}`,
+    rack.trim() && `Rack ${rack.trim()}`,
+    batches.length > 0 && `${stockOf({ batches })} in stock`,
+    qty.trim() && `+${qty.trim()} new`,
+  ].filter(Boolean);
   return (
-    <div className="space-y-3 rounded-xl border border-line p-3">
-      <p className="font-semibold text-night">Stock &amp; shelf</p>
-      <div className="grid grid-cols-2 gap-3">
-        <Labeled label="Aisle">
-          <input value={aisle} onChange={(e) => set.aisle(e.target.value)} placeholder="e.g. 3" className={field} autoComplete="off" />
-        </Labeled>
-        <Labeled label="Rack">
-          <input value={rack} onChange={(e) => set.rack(e.target.value)} placeholder="e.g. B2" className={field} autoComplete="off" />
+    <details className="group rounded-xl border border-line">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-3 [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold text-night">
+            Stock &amp; shelf <span className="font-normal text-muted">(optional)</span>
+          </span>
+          <span className="block truncate text-[12px] text-muted">{filled.length ? filled.join(" · ") : "Aisle, rack, quantity and expiry date"}</span>
+        </span>
+        <span aria-hidden className="text-muted transition group-open:rotate-180">
+          ▾
+        </span>
+      </summary>
+      <div className="space-y-3 border-t border-line p-3">
+        <div className="grid grid-cols-2 gap-3">
+          <Labeled label="Aisle">
+            <input value={aisle} onChange={(e) => set.aisle(e.target.value)} placeholder="e.g. 3" className={field} autoComplete="off" />
+          </Labeled>
+          <Labeled label="Rack">
+            <input value={rack} onChange={(e) => set.rack(e.target.value)} placeholder="e.g. B2" className={field} autoComplete="off" />
+          </Labeled>
+        </div>
+
+        {batches.length > 0 && (
+          <div>
+            <span className="mb-1 block text-[13px] font-medium text-night/80">On hand ({stockOf({ batches })})</span>
+            <ul className="divide-y divide-line rounded-lg border border-line">
+              {batches.map((b) => (
+                <BatchRow key={b.id} batch={b} settings={settings} onBatch={onBatch} />
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {showNew ? (
+          <div className="grid grid-cols-2 gap-3">
+            <Labeled label={batches.length ? "New stock: quantity" : "Quantity on shelf"}>
+              <input inputMode="decimal" value={qty} onChange={(e) => set.qty(e.target.value)} placeholder="e.g. 12" className={field} />
+            </Labeled>
+            <Labeled label="Expiry date">
+              <input type="date" min={shopToday()} value={expiry} onChange={(e) => set.expiry(e.target.value)} className={field} />
+            </Labeled>
+          </div>
+        ) : (
+          <button type="button" onClick={() => setAdding(true)} className="font-semibold text-leaf">
+            + Add stock (new delivery)
+          </button>
+        )}
+        <p className="text-[12px] text-muted">Quantity and expiry date go together: fill in both or neither.</p>
+
+        <Labeled label={`Low-stock warning at (default ${settings.lowStockDefault})`}>
+          <input inputMode="decimal" value={lowAt} onChange={(e) => set.lowAt(e.target.value)} placeholder={String(settings.lowStockDefault)} className={field} />
         </Labeled>
       </div>
-
-      {batches.length > 0 && (
-        <div>
-          <span className="mb-1 block text-[13px] font-medium text-night/80">On hand ({stockOf({ batches })})</span>
-          <ul className="divide-y divide-line rounded-lg border border-line">
-            {batches.map((b) => (
-              <BatchRow key={b.id} batch={b} settings={settings} onBatch={onBatch} />
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {showNew ? (
-        <div className="grid grid-cols-2 gap-3">
-          <Labeled label={batches.length ? "New stock: quantity" : "Quantity on shelf"}>
-            <input
-              required={required}
-              inputMode="decimal"
-              value={qty}
-              onChange={(e) => set.qty(e.target.value)}
-              placeholder="e.g. 12"
-              className={field}
-            />
-          </Labeled>
-          <Labeled label="Expiry date">
-            <input required={required} type="date" min={shopToday()} value={expiry} onChange={(e) => set.expiry(e.target.value)} className={field} />
-          </Labeled>
-        </div>
-      ) : (
-        <button type="button" onClick={() => setAdding(true)} className="font-semibold text-leaf">
-          + Add stock (new delivery)
-        </button>
-      )}
-      {required && <p className="text-[12px] text-muted">Quantity and expiry date are required for groceries.</p>}
-
-      <Labeled label={`Low-stock warning at (default ${settings.lowStockDefault})`}>
-        <input inputMode="decimal" value={lowAt} onChange={(e) => set.lowAt(e.target.value)} placeholder={String(settings.lowStockDefault)} className={field} />
-      </Labeled>
-    </div>
+    </details>
   );
 }
 

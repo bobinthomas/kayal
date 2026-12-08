@@ -116,7 +116,9 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     .filter((i) => !i.needs_setup && i.listed)
     .map((i) => ({
       ...brief(i),
-      missing: [!i.batches && "stock & expiry", !i.aisle && !i.rack && "aisle/rack", !i.image_url && "photo"].filter(Boolean) as string[],
+      // Stock, expiry and shelf are optional for now, so only a missing photo
+      // counts. To bring them back: !i.batches && "stock & expiry", !i.aisle && !i.rack && "aisle/rack".
+      missing: [!i.image_url && "photo"].filter(Boolean) as string[],
     }))
     .filter((i) => i.missing.length > 0);
   const stockValue = tracked.reduce((s, i) => s + Math.max(0, i.stock ?? 0) * i.price_cents, 0);

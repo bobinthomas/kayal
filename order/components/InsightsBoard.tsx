@@ -94,7 +94,7 @@ export default function InsightsBoard() {
       </Card>
 
       {(stock.missing.length > 0 || stock.toSetUp > 0) && (
-        <Card title="Missing info" hint="On sale, but without stock & expiry, a shelf location or a photo.">
+        <Card title="Missing photos" hint="Groceries on sale without a photo.">
           {stock.toSetUp > 0 && (
             <p className="mb-2 rounded-lg bg-turmeric/15 px-3 py-2 text-[13px] font-medium text-[#8a5a00]">
               {stock.toSetUp} items from the stock list are still to set up (Menu → Groceries → To complete).
