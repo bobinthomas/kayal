@@ -854,9 +854,12 @@ function ItemForm({
         </Labeled>
 
         {section === "grocery" && (
-          <label className="flex items-center gap-2 text-night">
-            <input type="checkbox" checked={weighed} onChange={(e) => setWeighed(e.target.checked)} className="h-4 w-4 accent-leaf" />
-            Priced by weight <span className="text-muted">— final price set after weighing</span>
+          <label className="flex items-start gap-2 text-night">
+            <input type="checkbox" checked={weighed} onChange={(e) => setWeighed(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-leaf" />
+            {/* One text box, so the label and its note wrap as a sentence on narrow phones. */}
+            <span>
+              Priced by weight <span className="text-muted">— final price set after weighing</span>
+            </span>
           </label>
         )}
 

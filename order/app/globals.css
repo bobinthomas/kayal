@@ -85,6 +85,23 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* iOS Safari draws date inputs as a native control sized by its formatted
+   date, with a built-in minimum width that beats width:100%. On a 390px
+   iPhone that is wider than the form, so the whole sheet scrolled sideways.
+   Dropping the native appearance and the minimum lets w-full size it like
+   every other input. The value text is kept left-aligned (iOS centres it),
+   and the inner value keeps a line's height so an empty date doesn't collapse. */
+input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  display: block;
+}
+input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 1.5em;
+}
+
 /* Horizontal scrollers (categories, popular) without a visible scrollbar */
 .no-scrollbar {
   scrollbar-width: none;
