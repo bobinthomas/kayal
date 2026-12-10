@@ -8,7 +8,7 @@ import {
 } from "@/data/xmas-event";
 
 const METHODS: { method: PaymentMethod; hint: string }[] = [
-  { method: "whatsapp_cash", hint: "For our WhatsApp group members. Cash only." },
+  { method: "whatsapp_cash", hint: "For our WhatsApp group members." },
   { method: "card", hint: "Card, or not in our WhatsApp group." },
 ];
 
@@ -62,6 +62,7 @@ export default function StepPackage({
           >
             <span className="font-semibold text-leaf">{paymentMethodLabel(method)}</span>
             <p className="mt-1 text-sm text-ink/70">{hint}</p>
+            <p className="mt-1 text-sm font-semibold text-chilli">Advance payment for all bookings.</p>
             {packageSize && (
               <p className="mt-1 text-sm font-semibold text-ink">
                 {formatCents(prices[packageSize][method])}
