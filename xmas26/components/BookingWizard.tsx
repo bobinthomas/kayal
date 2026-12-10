@@ -6,7 +6,6 @@ import { track } from "@/lib/analytics";
 import { bookingsOpen, withFixedChoices, xmasEvent, formatEventDate } from "@/data/xmas-event";
 import StepMenuOption from "./booking-wizard/StepMenuOption";
 import StepDate from "./booking-wizard/StepDate";
-import StepTimeSlot from "./booking-wizard/StepTimeSlot";
 import StepPackage from "./booking-wizard/StepPackage";
 import StepDishes from "./booking-wizard/StepDishes";
 import StepContactDetails from "./booking-wizard/StepContactDetails";
@@ -18,7 +17,6 @@ import { initialWizardState, STEPS, type Step, type WizardState } from "./bookin
 const STEP_LABEL: Record<Step, string> = {
   option: "Menu",
   date: "Date",
-  timeslot: "Pickup time",
   package: "Package",
   dishes: "Dishes",
   contact: "Your details",
@@ -86,7 +84,7 @@ export default function BookingWizard() {
       website: state.website,
       menuOption: state.menuOption!,
       eventDate: state.eventDate!,
-      timeSlot: state.timeSlot!,
+      timeSlot: xmasEvent.pickupWindow.open,
       packageSize: state.packageSize!,
       selections: withFixedChoices(state.menuOption!, state.selections),
       paymentMethod: state.paymentMethod!,
@@ -169,7 +167,7 @@ export default function BookingWizard() {
             track("option_selected", { step: "option", detail: menuOption });
             // Dishes and dates differ per option, so a switch starts them over.
             if (menuOption !== state.menuOption) {
-              patch({ menuOption, eventDate: null, timeSlot: null, selections: {} });
+              patch({ menuOption, eventDate: null, selections: {} });
             }
             setStep("date");
           }}
@@ -183,21 +181,7 @@ export default function BookingWizard() {
           selected={state.eventDate}
           onSelect={(eventDate) => {
             track("date_selected", { step: "date", detail: eventDate });
-            patch({ eventDate, timeSlot: eventDate === state.eventDate ? state.timeSlot : null });
-            setStep("timeslot");
-          }}
-        />
-      )}
-
-      {step === "timeslot" && state.menuOption && state.eventDate && (
-        <StepTimeSlot
-          menuOption={state.menuOption}
-          eventDate={state.eventDate}
-          timeSlot={state.timeSlot}
-          blocked={blocked}
-          onSelect={(timeSlot) => {
-            track("time_slot_selected", { step: "timeslot", detail: timeSlot });
-            patch({ timeSlot });
+            patch({ eventDate });
             setStep("package");
           }}
         />

@@ -4,7 +4,6 @@ import type { AnalyticsEvent } from "@/lib/api";
 const FUNNEL_STEPS: { step: string; label: string }[] = [
   { step: "option", label: "Menu option" },
   { step: "date", label: "Date" },
-  { step: "timeslot", label: "Pickup time" },
   { step: "package", label: "Package + price" },
   { step: "dishes", label: "Dishes" },
   { step: "contact", label: "Contact details" },
@@ -16,7 +15,6 @@ const FUNNEL_STEPS: { step: string; label: string }[] = [
 const EVENT_LABEL: Record<string, string> = {
   option_selected: "Menu option chosen",
   date_selected: "Date chosen",
-  time_slot_selected: "Pickup time chosen",
   details_selected: "Package + price chosen",
   dishes_selected: "Dishes chosen",
   contact_details_submitted: "Contact details submitted",

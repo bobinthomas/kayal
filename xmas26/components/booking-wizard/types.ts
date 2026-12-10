@@ -3,7 +3,6 @@ import type { MenuOption, PackageSize, PaymentMethod, Selections } from "@/data/
 export type Step =
   | "option"
   | "date"
-  | "timeslot"
   | "package"
   | "dishes"
   | "contact"
@@ -14,7 +13,6 @@ export type Step =
 export const STEPS: Step[] = [
   "option",
   "date",
-  "timeslot",
   "package",
   "dishes",
   "contact",
@@ -26,7 +24,6 @@ export const STEPS: Step[] = [
 export type WizardState = {
   menuOption: MenuOption | null;
   eventDate: string | null;
-  timeSlot: string | null;
   packageSize: PackageSize | null;
   paymentMethod: PaymentMethod | null;
   selections: Selections;
@@ -42,7 +39,6 @@ export type WizardState = {
 export const initialWizardState: WizardState = {
   menuOption: null,
   eventDate: null,
-  timeSlot: null,
   packageSize: null,
   paymentMethod: null,
   selections: {},

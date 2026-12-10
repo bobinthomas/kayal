@@ -1,7 +1,7 @@
 import {
   formatCents,
   formatQuantity,
-  formatSlotRange,
+  pickupWindowLabel,
   optionLabel,
   parseSelections,
   pickedDishes,
@@ -70,7 +70,6 @@ export default function KitchenDayView({ bookings }: { bookings: Booking[] }) {
   const order = dishOrder();
   const totals = dishTotals(bookings).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 
-  const slots = [...new Set(bookings.map((b) => b.time_slot))].sort();
   const people = bookings.reduce((sum, b) => sum + b.package_size, 0);
   const totalPrice = bookings.reduce((sum, b) => sum + b.price_total, 0);
 
@@ -97,28 +96,16 @@ export default function KitchenDayView({ bookings }: { bookings: Booking[] }) {
         </table>
       </div>
 
-      {slots.map((slot) => {
-        const slotBookings = bookings.filter((b) => b.time_slot === slot);
-        return (
-          <div
-            key={slot}
-            className="rounded-xl border border-leaf/15 bg-white p-4 print:break-inside-avoid print:rounded-none print:border-ink/30"
-          >
-            <div className="flex items-baseline justify-between">
-              <h4 className="font-semibold text-leaf print:text-ink">Pickup {formatSlotRange(slot)}</h4>
-              <p className="text-sm font-semibold text-clay print:text-ink">
-                {slotBookings.length} {slotBookings.length === 1 ? "package" : "packages"} ·{" "}
-                {slotBookings.reduce((s, b) => s + b.package_size, 0)} people
-              </p>
-            </div>
-            <ul className="mt-3">
-              {slotBookings.map((b) => (
-                <BookingRow key={b.id} booking={b} />
-              ))}
-            </ul>
-          </div>
-        );
-      })}
+      <div className="rounded-xl border border-leaf/15 bg-white p-4 print:rounded-none print:border-ink/30">
+        <h4 className="font-semibold text-leaf print:text-ink">Orders · pickup {pickupWindowLabel()}</h4>
+        <ul className="mt-3">
+          {[...bookings]
+            .sort((a, b) => a.customer_name.localeCompare(b.customer_name))
+            .map((b) => (
+              <BookingRow key={b.id} booking={b} />
+            ))}
+        </ul>
+      </div>
     </div>
   );
 }

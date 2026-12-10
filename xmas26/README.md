@@ -5,7 +5,7 @@ packages for 2, 4 or 10 people, two menus (Option 1 / Option 2), one dish
 picked per menu line. Copied from `onam26/` and adapted; same stack, same
 dashboard/kitchen pattern, its own Cloudflare Pages project, D1 and R2.
 
-`kayal.com.au/xmas26` (and `/xmas2023`, a typo on the Option 2 poster)
+`kayal.com.au/xmas26` (Option 1 poster) and `/xmas2026` (Option 2 poster)
 redirect here via the main site's `public/_redirects`.
 
 **Stack:** Next.js (App Router, static export) · TypeScript (strict) ·
@@ -26,11 +26,11 @@ The wizard, API validation, emails, dashboard and kitchen view all read it.
 ## Booking flow
 
 ```
-option → date → pickup time → package + price → dishes → contact → review → payment → done
+option → date → package + price → dishes → contact → review → payment → done
 ```
 
 - Dates are per option; past dates and admin-closed dates/slots are hidden.
-- Pickup slots are one hour inside 11:30am–2:30pm.
+- One pickup window for everyone, 11:30am–2:30pm (stored as `time_slot` 11:30).
 - Price tiers: WhatsApp Members (cash) or Card / Non-WhatsApp; same for both
   menus. Always recomputed server-side.
 - Payment: bank transfer, with a receipt upload or reference (one required).
@@ -50,11 +50,10 @@ whole date (empty `time_slot`) or one slot, per menu option.
 
 Both gated by `DASHBOARD_PASSWORD` (kept in `sessionStorage`).
 
-- `/dashboard`: status and per-date counts, open/close dates and slots per
-  menu, bookings table with dishes and notes, confirm/decline (emails the
+- `/dashboard`: status and per-date counts, open/close each date per menu, bookings table with dishes and notes, confirm/decline (emails the
   customer), receipts, funnel.
 - `/kitchen`: confirmed bookings for one day — total of each dish to prepare
-  (e.g. "Duck Roast 3 × 500g"), then each pickup slot's orders. Printable.
+  (e.g. "Duck Roast 3 × 500g"), then the day's orders. Printable.
 
 ## Environment
 

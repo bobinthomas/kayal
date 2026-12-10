@@ -22,7 +22,7 @@ import {
   dishLines,
   formatCents,
   formatEventDate,
-  formatSlotRange,
+  pickupWindowLabel,
   isValidDateForOption,
   isValidTimeSlot,
   optionLabel,
@@ -201,7 +201,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   const summaryLines = [
     `Menu: ${optionLabel(menuOption)}`,
-    `Pickup: ${formatEventDate(eventDate)}, ${formatSlotRange(timeSlot)}`,
+    `Pickup: ${formatEventDate(eventDate)}, ${pickupWindowLabel()}`,
     `Package: ${packageSize} people`,
     "Dishes:",
     ...dishLines(menuOption, packageSize, selections).map((line) => `  - ${line}`),

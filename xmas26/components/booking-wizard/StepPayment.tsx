@@ -4,7 +4,7 @@ import {
   dishLines,
   formatCents,
   formatEventDate,
-  formatSlotRange,
+  pickupWindowLabel,
   optionLabel,
   withFixedChoices,
   xmasEvent,
@@ -81,7 +81,7 @@ export default function StepPayment({
           <div>
             <dt className="inline font-semibold">Pickup: </dt>
             <dd className="inline">
-              {formatEventDate(state.eventDate!)}, {formatSlotRange(state.timeSlot!)}
+              {formatEventDate(state.eventDate!)}, {pickupWindowLabel()}
             </dd>
           </div>
           <div>

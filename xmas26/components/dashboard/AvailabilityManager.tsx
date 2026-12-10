@@ -9,7 +9,6 @@ import {
 } from "@/lib/api";
 import {
   formatEventDate,
-  formatSlotRange,
   menuOptions,
   xmasEvent,
   type MenuOption,
@@ -55,7 +54,6 @@ function ToggleButton({
 export default function AvailabilityManager() {
   const [blocks, setBlocks] = useState<AvailabilityBlock[] | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<string | null>(null);
 
   useEffect(() => {
     fetchAvailability().then((result) => {
@@ -92,44 +90,14 @@ export default function AvailabilityManager() {
           <h3 className="font-semibold text-lg text-leaf">{xmasEvent.options[option].label} dates</h3>
           <div className="mt-3 divide-y divide-leaf/10 rounded-2xl border border-leaf/15 bg-white">
             {xmasEvent.options[option].dates.map((date) => {
-              const rowKey = `${option}|${date}`;
-              const isExpanded = expanded === rowKey;
               return (
-                <div key={date} className="p-4">
-                  <div className="flex items-center justify-between gap-4">
-                    <button
-                      type="button"
-                      onClick={() => setExpanded(isExpanded ? null : rowKey)}
-                      className="flex items-center gap-2 text-left font-semibold text-ink"
-                    >
-                      <span className={`inline-block transition-transform ${isExpanded ? "rotate-90" : ""}`}>▸</span>
-                      {formatEventDate(date)}
-                    </button>
-                    <ToggleButton
-                      blocked={Boolean(findBlock(blocks, option, date, ""))}
-                      busy={busyKey === `${rowKey}|`}
-                      onClick={() => toggle(option, date, "")}
-                    />
-                  </div>
-
-                  {isExpanded && (
-                    <div className="mt-4 flex flex-wrap gap-3 pl-6">
-                      {xmasEvent.pickupTimeSlots.map((slot) => (
-                        <div
-                          key={slot}
-                          className="flex items-center gap-2 rounded-xl border border-leaf/10 px-3 py-2"
-                        >
-                          <span className="text-sm font-medium text-ink">{formatSlotRange(slot)}</span>
-                          <ToggleButton
-                            blocked={Boolean(findBlock(blocks, option, date, slot))}
-                            busy={busyKey === `${rowKey}|${slot}`}
-                            onClick={() => toggle(option, date, slot)}
-                            size="sm"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                <div key={date} className="flex items-center justify-between gap-4 p-4">
+                  <span className="font-semibold text-ink">{formatEventDate(date)}</span>
+                  <ToggleButton
+                    blocked={Boolean(findBlock(blocks, option, date, ""))}
+                    busy={busyKey === `${option}|${date}|`}
+                    onClick={() => toggle(option, date, "")}
+                  />
                 </div>
               );
             })}

@@ -3,7 +3,7 @@ import {
   formatCents,
   formatEventDate,
   formatQuantity,
-  formatSlotRange,
+  pickupWindowLabel,
   optionLabel,
   paymentMethodLabel,
   pickedDishes,
@@ -11,7 +11,7 @@ import {
 } from "@/data/xmas-event";
 import type { Step, WizardState } from "./types";
 
-type EditableStep = Extract<Step, "option" | "date" | "timeslot" | "package" | "dishes" | "contact">;
+type EditableStep = Extract<Step, "option" | "date" | "package" | "dishes" | "contact">;
 
 export default function StepReview({
   state,
@@ -50,8 +50,7 @@ export default function StepReview({
 
       <div className="mt-6 rounded-2xl border border-leaf/15 bg-white p-6">
         {row("Menu", optionLabel(state.menuOption!), "option")}
-        {row("Pickup date", formatEventDate(state.eventDate!), "date")}
-        {row("Pickup time", formatSlotRange(state.timeSlot!), "timeslot")}
+        {row("Pickup", `${formatEventDate(state.eventDate!)}, ${pickupWindowLabel()}`, "date")}
         {row("Package", `${state.packageSize} people`, "package")}
         {row(
           "Dishes",

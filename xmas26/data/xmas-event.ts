@@ -88,9 +88,10 @@ export const xmasEvent = {
   // in submit-booking.ts.
   bookingCloses: "2026-12-20",
 
-  // Pickup only. 'HH:MM', 24-hour; each slot is one hour inside the window.
+  // Pickup only, one window for every booking. Bookings store the window's
+  // start in time_slot.
   pickupWindow: { open: "11:30", close: "14:30" },
-  pickupTimeSlots: ["11:30", "12:30", "13:30"],
+  pickupTimeSlots: ["11:30"],
 
   // All prices in cents, per package. Same for both options.
   packagePrices: {
@@ -148,7 +149,7 @@ export const xmasEvent = {
     },
     option2: {
       label: "Option 2",
-      dates: ["2026-12-23", "2026-12-24", "2026-12-25", "2027-01-01", "2027-01-02", "2027-01-03"],
+      dates: ["2026-12-25", "2026-12-26", "2026-12-27", "2027-01-01", "2027-01-02", "2027-01-03"],
       courses: [
         starter,
         {
@@ -328,11 +329,9 @@ export function formatTimeSlot(timeSlot: string): string {
   return minuteStr === "00" ? `${hour12}${period}` : `${hour12}:${minuteStr}${period}`;
 }
 
-// "11:30am – 12:30pm" for a one-hour pickup slot.
-export function formatSlotRange(timeSlot: string): string {
-  const [h, m] = timeSlot.split(":").map(Number);
-  const end = `${String(h + 1).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-  return `${formatTimeSlot(timeSlot)} – ${formatTimeSlot(end)}`;
+// "11:30am – 2:30pm", the one pickup window.
+export function pickupWindowLabel(): string {
+  return `${formatTimeSlot(xmasEvent.pickupWindow.open)} – ${formatTimeSlot(xmasEvent.pickupWindow.close)}`;
 }
 
 export function formatEventDate(eventDate: string): string {

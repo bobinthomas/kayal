@@ -11,7 +11,7 @@ import {
   dishLines,
   formatCents,
   formatEventDate,
-  formatSlotRange,
+  pickupWindowLabel,
   optionLabel,
   paymentMethodLabel,
   parseSelections,
@@ -49,7 +49,7 @@ function json(data: object, status = 200): Response {
 function bookingSummaryLines(row: BookingRow): string[] {
   return [
     `Menu: ${optionLabel(row.menu_option)}`,
-    `Pickup: ${formatEventDate(row.event_date)}, ${formatSlotRange(row.time_slot)}`,
+    `Pickup: ${formatEventDate(row.event_date)}, ${pickupWindowLabel()}`,
     `Package: ${row.package_size} people`,
     "Dishes:",
     ...dishLines(row.menu_option, row.package_size, parseSelections(row.selections)).map(

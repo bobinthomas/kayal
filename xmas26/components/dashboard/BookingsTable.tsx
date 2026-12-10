@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import {
   formatCents,
   formatEventDate,
-  formatTimeSlot,
   optionLabel,
   parseSelections,
   pickedDishes,
@@ -130,7 +129,6 @@ export default function BookingsTable({
               <tr key={b.id} className="border-b border-leaf/10 align-top last:border-0">
                 <td className="whitespace-nowrap px-3 py-3">
                   {formatEventDate(b.event_date)}
-                  <div className="text-ink/60">{formatTimeSlot(b.time_slot)}</div>
                 </td>
                 <td className="whitespace-nowrap px-3 py-3 text-ink/70">{formatBookedAt(b.created_at)}</td>
                 <td className="whitespace-nowrap px-3 py-3">
