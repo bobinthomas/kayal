@@ -12,6 +12,7 @@ import StepContactDetails from "./booking-wizard/StepContactDetails";
 import StepReview from "./booking-wizard/StepReview";
 import StepPayment from "./booking-wizard/StepPayment";
 import StepConfirmation from "./booking-wizard/StepConfirmation";
+import PickupBanner from "./booking-wizard/PickupBanner";
 import { initialWizardState, STEPS, type Step, type WizardState } from "./booking-wizard/types";
 
 const STEP_LABEL: Record<Step, string> = {
@@ -158,6 +159,8 @@ export default function BookingWizard() {
           )}
         </div>
       )}
+
+      {stepIndex >= 1 && stepIndex <= 5 && <PickupBanner eventDate={state.eventDate} />}
 
       {step === "option" && (
         <StepMenuOption

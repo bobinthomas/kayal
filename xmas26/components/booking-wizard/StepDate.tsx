@@ -1,4 +1,4 @@
-import { formatEventDate, optionLabel, pickupWindowLabel, type MenuOption } from "@/data/xmas-event";
+import { formatEventDate, optionLabel, type MenuOption } from "@/data/xmas-event";
 import { openDates } from "./StepMenuOption";
 
 export default function StepDate({
@@ -17,7 +17,7 @@ export default function StepDate({
   return (
     <div>
       <h2 className="font-semibold text-2xl text-leaf">Which date? ({optionLabel(menuOption)})</h2>
-      <p className="mt-1 text-ink/70">Pickup from Kayal Foods on the day, {pickupWindowLabel()}.</p>
+      <p className="mt-1 text-ink/70">Choose the day you’ll collect your order from Kayal Foods.</p>
       <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
         {dates.map((date) => (
           <button
