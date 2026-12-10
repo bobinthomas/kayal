@@ -96,7 +96,7 @@ export const xmasEvent = {
   // All prices in cents, per package. Same for both options.
   packagePrices: {
     2: { whatsapp_cash: 6000, card: 8000 },
-    4: { whatsapp_cash: 10000, card: 15000 },
+    4: { whatsapp_cash: 12000, card: 15000 },
     10: { whatsapp_cash: 25000, card: 30000 },
   } as Record<PackageSize, Record<PaymentMethod, number>>,
 
